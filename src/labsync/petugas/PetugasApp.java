@@ -5,8 +5,10 @@ import labsync.jaringan.Protokol;
 import labsync.jaringan.Siaran;
 import labsync.ui.BilahAtas;
 import labsync.ui.Ikon;
+import labsync.ui.Isian;
 import labsync.ui.Kartu;
 import labsync.ui.KartuAngka;
+import labsync.ui.KotakDialog;
 import labsync.ui.Lencana;
 import labsync.ui.Notifikasi;
 import labsync.ui.Sidebar;
@@ -21,7 +23,6 @@ import javax.swing.DefaultListModel;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -42,7 +43,8 @@ import java.util.Set;
 
 /**
  * Dashboard PETUGAS di komputer ruang prodi (beda gedung dengan lab).
- * Tidak ada login: server hanya menerima perintah petugas dari IP yang terdaftar di petugas_ip.txt.
+ * Tidak ada login: server hanya menerima perintah petugas dari IP yang
+ * terdaftar di petugas_ip.txt.
  * Argumen opsional: [IP server]
  */
 public class PetugasApp extends JFrame {
@@ -57,24 +59,34 @@ public class PetugasApp extends JFrame {
     private final JPanel isiHalaman = new JPanel(halaman);
     private final Notifikasi notifikasi = new Notifikasi();
     private final Lencana lencanaLab = new Lencana("Memuat...");
+    private final Tombol tombolTutup = new Tombol("Proses Penutupan", Tombol.Gaya.BAHAYA, Ikon.Jenis.KUNCI);
+    private final Tombol tombolBuka = new Tombol("Buka Lab Lagi", Tombol.Gaya.SUKSES, Ikon.Jenis.SETUJU);
     private final Lencana lencanaServer = new Lencana("Menghubungkan...");
     private final Lencana lencanaUdp = new Lencana("Siaran UDP: menunggu");
     private final JLabel peringatanIp = Tema.label(" ", Font.PLAIN, 12, Tema.BAHAYA);
 
     // ----- ringkasan -----
-    private final KartuAngka kMinta = new KartuAngka("Menunggu persetujuan", "pinjam lintas lab", Ikon.Jenis.SETUJU, Tema.PERINGATAN);
-    private final KartuAngka kPinjam = new KartuAngka("Sedang dipinjam", "di tangan mahasiswa", Ikon.Jenis.KOTAK, Tema.INFO);
+    private final KartuAngka kMinta = new KartuAngka("Menunggu persetujuan", "pinjam lintas lab", Ikon.Jenis.SETUJU,
+            Tema.PERINGATAN);
+    private final KartuAngka kPinjam = new KartuAngka("Sedang dipinjam", "di tangan mahasiswa", Ikon.Jenis.KOTAK,
+            Tema.INFO);
     private final KartuAngka kCek = new KartuAngka("Perlu dicek", "cek lewat CCTV", Ikon.Jenis.CARI, Tema.UTAMA);
     private final KartuAngka kTelat = new KartuAngka("Terlambat", "lewat batas waktu", Ikon.Jenis.JAM, Tema.BAHAYA);
     private final JPanel panelPerLab = new JPanel();
     private final DefaultListModel<String> aktivitas = new DefaultListModel<>();
 
     // ----- tabel -----
-    private final Tabel tMinta = new Tabel(new String[]{"ID", "Mahasiswa", "Barang", "Dari", "Dipakai di", "Jam"}, Set.of());
-    private final Tabel tPinjam = new Tabel(new String[]{"ID", "Mahasiswa", "Barang", "Lab", "Dipakai di", "Pinjam", "Batas", "Status"}, Set.of("Status"));
-    private final Tabel tCek = new Tabel(new String[]{"ID", "Mahasiswa", "Barang", "Lab", "Status", "Catatan mahasiswa"}, Set.of("Status"));
-    private final Tabel tLapor = new Tabel(new String[]{"ID", "Barang", "Lab", "Jenis", "Keterangan", "Pelapor", "Waktu", "Status"}, Set.of("Jenis", "Status"));
-    private final Tabel tBlokir = new Tabel(new String[]{"NIM", "Alasan", "Sejak"}, Set.of());
+    private final Tabel tMinta = new Tabel(new String[] { "ID", "Mahasiswa", "Barang", "Dari", "Dipakai di", "Jam" },
+            Set.of());
+    private final Tabel tPinjam = new Tabel(
+            new String[] { "ID", "Mahasiswa", "Barang", "Lab", "Dipakai di", "Pinjam", "Batas", "Status" },
+            Set.of("Status"));
+    private final Tabel tCek = new Tabel(
+            new String[] { "ID", "Mahasiswa", "Barang", "Lab", "Status", "Catatan mahasiswa" }, Set.of("Status"));
+    private final Tabel tLapor = new Tabel(
+            new String[] { "ID", "Barang", "Lab", "Jenis", "Keterangan", "Pelapor", "Waktu", "Status" },
+            Set.of("Jenis", "Status"));
+    private final Tabel tBlokir = new Tabel(new String[] { "NIM", "Alasan", "Sejak" }, Set.of());
 
     private final Map<String, String[]> judulHalaman = new LinkedHashMap<>();
     private volatile long terakhirSiaran = 0;
@@ -99,7 +111,8 @@ public class PetugasApp extends JFrame {
         JPanel status = new JPanel();
         status.setOpaque(false);
         status.setLayout(new BoxLayout(status, BoxLayout.Y_AXIS));
-        for (Component c : new Component[]{Tema.label("KONEKSI", Font.BOLD, 11, Tema.PUDAR), lencanaServer, lencanaUdp, peringatanIp}) {
+        for (Component c : new Component[] { Tema.label("KONEKSI", Font.BOLD, 11, Tema.PUDAR), lencanaServer,
+                lencanaUdp, peringatanIp }) {
             JPanel baris = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 3));
             baris.setOpaque(false);
             baris.add(c);
@@ -107,21 +120,28 @@ public class PetugasApp extends JFrame {
         }
         sidebar.kaki().add(status);
 
-        judulHalaman.put("RINGKASAN", new String[]{"Ringkasan", "Kondisi keempat lab saat ini, diperbarui langsung lewat siaran UDP"});
-        judulHalaman.put("MINTA", new String[]{"Persetujuan Lintas Lab", "Barang dari lab lain baru boleh diambil setelah disetujui"});
-        judulHalaman.put("PINJAM", new String[]{"Sedang Dipinjam", "Baris merah artinya sudah lewat batas waktu"});
-        judulHalaman.put("CEK", new String[]{"Perlu Dicek", "Cek lewat CCTV. Rusak atau hilang = mahasiswa diblokir"});
-        judulHalaman.put("LAPOR", new String[]{"Laporan Kerusakan", "Unit rusak tidak bisa dipinjam sampai ditandai selesai"});
-        judulHalaman.put("BLOKIR", new String[]{"Mahasiswa Diblokir", "Cabut blokir setelah urusan di prodi selesai"});
+        judulHalaman.put("RINGKASAN",
+                new String[] { "Ringkasan", "Kondisi keempat lab saat ini, diperbarui langsung lewat siaran UDP" });
+        judulHalaman.put("MINTA",
+                new String[] { "Persetujuan Lintas Lab", "Barang dari lab lain baru boleh diambil setelah disetujui" });
+        judulHalaman.put("PINJAM", new String[] { "Sedang Dipinjam", "Baris merah artinya sudah lewat batas waktu" });
+        judulHalaman.put("CEK",
+                new String[] { "Perlu Dicek", "Cek lewat CCTV. Rusak atau hilang = mahasiswa diblokir" });
+        judulHalaman.put("LAPOR",
+                new String[] { "Laporan Kerusakan", "Unit rusak tidak bisa dipinjam sampai ditandai selesai" });
+        judulHalaman.put("BLOKIR",
+                new String[] { "Mahasiswa Diblokir", "Cabut blokir setelah urusan di prodi selesai" });
 
         // ----- bilah atas -----
         Tombol muat = new Tombol("Muat Ulang", Tombol.Gaya.SEKUNDER, Ikon.Jenis.MUAT_ULANG);
         muat.addActionListener(e -> muatUlang());
-        Tombol tutup = new Tombol("Proses Penutupan", Tombol.Gaya.BAHAYA, Ikon.Jenis.KUNCI);
-        tutup.addActionListener(e -> penutupan());
+        tombolTutup.addActionListener(e -> penutupan());
+        tombolBuka.addActionListener(e -> bukaLab());
+        tombolBuka.setVisible(false); // muncul hanya setelah petugas menutup lab
         bilahAtas.tambahKanan(lencanaLab);
         bilahAtas.tambahKanan(muat);
-        bilahAtas.tambahKanan(tutup);
+        bilahAtas.tambahKanan(tombolTutup);
+        bilahAtas.tambahKanan(tombolBuka);
 
         // ----- halaman -----
         isiHalaman.setOpaque(false);
@@ -131,13 +151,16 @@ public class PetugasApp extends JFrame {
                 tombol("Setujui", Tombol.Gaya.SUKSES, Ikon.Jenis.CEK, () -> aksi(tMinta, "SETUJUI"))), "MINTA");
         isiHalaman.add(halamanTabel(tPinjam, "Daftar pinjaman aktif",
                 tombol("Tandai Hilang", Tombol.Gaya.SEKUNDER, null, () -> verifikasi(tPinjam, "HILANG")),
-                tombol("Sudah Kembali (Baik)", Tombol.Gaya.SUKSES, Ikon.Jenis.CEK, () -> verifikasi(tPinjam, "BAIK"))), "PINJAM");
+                tombol("Sudah Kembali (Baik)", Tombol.Gaya.SUKSES, Ikon.Jenis.CEK, () -> verifikasi(tPinjam, "BAIK"))),
+                "PINJAM");
         isiHalaman.add(halamanTabel(tCek, "Menunggu pengecekan",
                 tombol("Hilang", Tombol.Gaya.SEKUNDER, null, () -> verifikasi(tCek, "HILANG")),
                 tombol("Rusak", Tombol.Gaya.PERINGATAN, null, () -> verifikasi(tCek, "RUSAK")),
                 tombol("Kondisi Baik", Tombol.Gaya.SUKSES, Ikon.Jenis.CEK, () -> verifikasi(tCek, "BAIK"))), "CEK");
         isiHalaman.add(halamanTabel(tLapor, "Semua laporan",
-                tombol("Sudah Diperbaiki / Diganti", Tombol.Gaya.SUKSES, Ikon.Jenis.CEK, () -> aksi(tLapor, "PERBAIKI"))), "LAPOR");
+                tombol("Sudah Diperbaiki / Diganti", Tombol.Gaya.SUKSES, Ikon.Jenis.CEK,
+                        () -> aksi(tLapor, "PERBAIKI"))),
+                "LAPOR");
         isiHalaman.add(halamanTabel(tBlokir, "Daftar blokir",
                 tombol("Cabut Blokir", Tombol.Gaya.PRIMER, null, () -> aksi(tBlokir, "BEBASKAN"))), "BLOKIR");
 
@@ -196,7 +219,8 @@ public class PetugasApp extends JFrame {
         panelPerLab.setOpaque(false);
         panelPerLab.setLayout(new BoxLayout(panelPerLab, BoxLayout.Y_AXIS));
         Kartu kartuLab = new Kartu(new BorderLayout(0, 12));
-        kartuLab.add(judulKartu("Kondisi per lab", "Jumlah barang di luar, menunggu dicek, dan laporan rusak"), BorderLayout.NORTH);
+        kartuLab.add(judulKartu("Kondisi per lab", "Jumlah barang di luar, menunggu dicek, dan laporan rusak"),
+                BorderLayout.NORTH);
         kartuLab.add(panelPerLab, BorderLayout.CENTER);
 
         // aktivitas langsung
@@ -223,7 +247,8 @@ public class PetugasApp extends JFrame {
         JPanel aksi = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         aksi.setOpaque(false);
         aksi.add(Tema.label("Pilih satu baris, lalu", Font.PLAIN, 13, Tema.PUDAR));
-        for (Tombol b : tombol) aksi.add(b);
+        for (Tombol b : tombol)
+            aksi.add(b);
         JPanel kepala = new JPanel(new BorderLayout());
         kepala.setOpaque(false);
         kepala.add(Tema.label(judul, Font.BOLD, 16, Tema.TEKS), BorderLayout.WEST);
@@ -256,11 +281,12 @@ public class PetugasApp extends JFrame {
             String[] k = String.valueOf(v).split("\\|", 3);
             Color w = k[1].matches("TERLAMBAT|RUSAK|HILANG|TUTUP|TOLAK") ? Tema.BAHAYA
                     : k[1].matches("MINTA|PENGINGAT|LAPOR") ? Tema.PERINGATAN
-                    : k[1].matches("KEMBALI|CEK|SETUJU|PERBAIKI|BEBAS") ? Tema.SUKSES : Tema.INFO;
+                            : k[1].matches("KEMBALI|CEK|SETUJU|PERBAIKI|BEBAS") ? Tema.SUKSES : Tema.INFO;
             String hex = String.format("#%02x%02x%02x", w.getRed(), w.getGreen(), w.getBlue());
             JLabel l = (JLabel) super.getListCellRendererComponent(list, "", i, false, false);
             l.setText("<html><div style='width:360px'><span style='color:" + hex + ";font-size:14px'>●</span>&nbsp; "
-                    + k[2] + "<br><span style='color:#94a3b8'>&nbsp;&nbsp;&nbsp;&nbsp;" + k[0] + "</span></div></html>");
+                    + k[2] + "<br><span style='color:#94a3b8'>&nbsp;&nbsp;&nbsp;&nbsp;" + k[0]
+                    + "</span></div></html>");
             l.setFont(Tema.huruf(Font.PLAIN, 13));
             l.setForeground(Tema.TEKS);
             l.setOpaque(false);
@@ -292,16 +318,28 @@ public class PetugasApp extends JFrame {
             notifikasi.tampil("Pilih dulu satu baris di tabel", Tema.PERINGATAN);
             return;
         }
-        if (!hasil.equals("BAIK") && JOptionPane.showConfirmDialog(this, "Tandai " + id + " sebagai " + hasil
-                + "?\nMahasiswa peminjamnya akan diblokir.", "Konfirmasi", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+        if (!hasil.equals("BAIK") && !KotakDialog.konfirmasi(this, "Tandai " + id + " sebagai " + hasil.toLowerCase(),
+                "Mahasiswa peminjamnya akan langsung diblokir dan tidak bisa meminjam lagi sampai blokirnya dibuka.",
+                KotakDialog.Nada.BAHAYA, "Ya, tandai " + hasil.toLowerCase()))
+            return;
         kirim(Protokol.gabung("VERIFIKASI", id, hasil));
     }
 
     private void penutupan() {
-        if (JOptionPane.showConfirmDialog(this, "Proses penutupan lab sekarang?\n"
-                + "Barang yang belum kembali dicatat dan peminjamnya diblokir.", "Penutupan lab",
-                JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+        if (!KotakDialog.konfirmasi(this, "Tutup lab sekarang",
+                "Barang yang belum kembali akan dicatat dan peminjamnya diblokir. Setelah ini mahasiswa tidak bisa meminjam lagi hari ini.",
+                KotakDialog.Nada.PERINGATAN, "Proses penutupan"))
+            return;
         kirim("TUTUP");
+    }
+
+    private void bukaLab() {
+        if (!KotakDialog.konfirmasi(this, "Buka lab lagi",
+                "Mahasiswa bisa meminjam lagi. Catatan penutupan tadi (barang tidak kembali dan blokir) tetap tersimpan. "
+                        + "Cabut blokir lewat menu Mahasiswa Diblokir kalau perlu.",
+                KotakDialog.Nada.SUKSES, "Buka lab"))
+            return;
+        kirim("BUKA");
     }
 
     private void kirim(String perintah) {
@@ -310,7 +348,9 @@ public class PetugasApp extends JFrame {
             SwingUtilities.invokeLater(() -> {
                 String[] p = Protokol.pecah(b);
                 if (p[0].equals("OK")) {
-                    notifikasi.tampil("Berhasil: " + perintah.split("\\|")[0].toLowerCase() + " " + (p.length > 1 ? p[1] : ""), Tema.SUKSES);
+                    notifikasi.tampil(
+                            "Berhasil: " + perintah.split("\\|")[0].toLowerCase() + " " + (p.length > 1 ? p[1] : ""),
+                            Tema.SUKSES);
                 } else {
                     notifikasi.tampil(p.length > 1 ? p[1] : b, Tema.BAHAYA);
                 }
@@ -329,9 +369,13 @@ public class PetugasApp extends JFrame {
             String blokir = klien.kirim("BLOKIR");
             SwingUtilities.invokeLater(() -> {
                 boolean terhubung = status.startsWith("STATUS");
-                lencanaServer.atur(terhubung ? "Server " + host : "Server tidak terhubung", terhubung ? Tema.SUKSES : Tema.BAHAYA);
-                peringatanIp.setText(petugas.equals("OK") || !terhubung ? " " : "IP ini belum terdaftar sebagai petugas");
-                if (terhubung) tampilStatus(status);
+                Siaran.ikutiServer(status); // abaikan siaran dari server LabSync lain di WiFi yang sama
+                lencanaServer.atur(terhubung ? "Server " + host : "Server tidak terhubung",
+                        terhubung ? Tema.SUKSES : Tema.BAHAYA);
+                peringatanIp
+                        .setText(petugas.equals("OK") || !terhubung ? " " : "IP ini belum terdaftar sebagai petugas");
+                if (terhubung)
+                    tampilStatus(status);
                 isiData(aktif, cek, lapor, blokir);
             });
         });
@@ -339,9 +383,21 @@ public class PetugasApp extends JFrame {
 
     private void tampilStatus(String status) {
         String[] s = Protokol.pecah(status);
-        if (!s[5].equals("-")) lencanaLab.atur("Lab tutup · " + s[5], Tema.BAHAYA);
-        else if (s[1].equals("1")) lencanaLab.atur("Lab buka · tutup " + s[4] + " (" + s[2] + " menit lagi)", Tema.SUKSES);
-        else lencanaLab.atur("Lab tutup · jam buka " + s[3] + " - " + s[4], Tema.BAHAYA);
+        // tombol bergantian: Proses Penutupan saat buka, Buka Lab Lagi setelah ditutup
+        // petugas
+        boolean ditutupPetugas = s[5].equals(Protokol.DITUTUP_PETUGAS);
+        if (tombolBuka.isVisible() != ditutupPetugas) {
+            tombolBuka.setVisible(ditutupPetugas);
+            tombolTutup.setVisible(!ditutupPetugas);
+            bilahAtas.revalidate();
+            bilahAtas.repaint();
+        }
+        if (!s[5].equals("-"))
+            lencanaLab.atur("Lab tutup · " + s[5], Tema.BAHAYA);
+        else if (s[1].equals("1"))
+            lencanaLab.atur("Lab buka · tutup " + s[4] + " (" + s[2] + " menit lagi)", Tema.SUKSES);
+        else
+            lencanaLab.atur("Lab tutup · jam buka " + s[3] + " - " + s[4], Tema.BAHAYA);
     }
 
     // =====================================================================
@@ -349,26 +405,35 @@ public class PetugasApp extends JFrame {
     // =====================================================================
     private static String[][] baris(String balasan) {
         String[] p = Protokol.pecah(balasan);
-        if (!p[0].equals("DATA")) return new String[0][];
+        if (!p[0].equals("DATA"))
+            return new String[0][];
         String[][] hasil = new String[p.length - 1][];
-        for (int i = 1; i < p.length; i++) hasil[i - 1] = p[i].split(",", -1);
+        for (int i = 1; i < p.length; i++)
+            hasil[i - 1] = p[i].split(",", -1);
         return hasil;
     }
 
     private static String teksStatus(String status, String terlambat) {
         switch (status) {
-            case "DIPINJAM":      return terlambat.equals("1") ? "Terlambat" : "Dipinjam";
-            case "DIKEMBALIKAN":  return "Dikembalikan";
-            case "TIDAK_KEMBALI": return "Tidak kembali";
-            case "BARU":          return "Baru";
-            case "SELESAI":       return "Selesai";
-            default:              return status.charAt(0) + status.substring(1).toLowerCase();
+            case "DIPINJAM":
+                return terlambat.equals("1") ? "Terlambat" : "Dipinjam";
+            case "DIKEMBALIKAN":
+                return "Dikembalikan";
+            case "TIDAK_KEMBALI":
+                return "Tidak kembali";
+            case "BARU":
+                return "Baru";
+            case "SELESAI":
+                return "Selesai";
+            default:
+                return status.charAt(0) + status.substring(1).toLowerCase();
         }
     }
 
     private void isiData(String aktif, String cek, String lapor, String blokir) {
-        Map<String, int[]> perLab = new LinkedHashMap<>();   // lab -> {di luar, perlu cek, laporan}
-        for (String[] l : Protokol.LAB) perLab.put(l[0], new int[3]);
+        Map<String, int[]> perLab = new LinkedHashMap<>(); // lab -> {di luar, perlu cek, laporan}
+        for (String[] l : Protokol.LAB)
+            perLab.put(l[0], new int[3]);
 
         tMinta.data().setRowCount(0);
         tPinjam.data().setRowCount(0);
@@ -377,20 +442,23 @@ public class PetugasApp extends JFrame {
             String mhs = k[2] + " · " + k[1];
             if (k[9].equals("MENUNGGU")) {
                 menunggu++;
-                tMinta.data().addRow(new Object[]{k[0], mhs, k[4], k[5], k[6], k[7]});
+                tMinta.data().addRow(new Object[] { k[0], mhs, k[4], k[5], k[6], k[7] });
             } else if (k[9].equals("DIPINJAM")) {
                 dipinjam++;
-                if (k[10].equals("1")) telat++;
+                if (k[10].equals("1"))
+                    telat++;
                 perLab.get(k[5])[0]++;
-                tPinjam.data().addRow(new Object[]{k[0], mhs, k[4], k[5], k[6], k[7], k[8], teksStatus(k[9], k[10])});
+                tPinjam.data()
+                        .addRow(new Object[] { k[0], mhs, k[4], k[5], k[6], k[7], k[8], teksStatus(k[9], k[10]) });
             }
         }
         tCek.data().setRowCount(0);
         String[][] perluCek = baris(cek);
         for (String[] k : perluCek) {
             perLab.get(k[5])[1]++;
-            if (k[9].equals("TIDAK_KEMBALI")) telat++;
-            tCek.data().addRow(new Object[]{k[0], k[2] + " · " + k[1], k[4], k[5], teksStatus(k[9], k[10]), k[11]});
+            if (k[9].equals("TIDAK_KEMBALI"))
+                telat++;
+            tCek.data().addRow(new Object[] { k[0], k[2] + " · " + k[1], k[4], k[5], teksStatus(k[9], k[10]), k[11] });
         }
         tLapor.data().setRowCount(0);
         int laporanBaru = 0;
@@ -399,11 +467,13 @@ public class PetugasApp extends JFrame {
                 laporanBaru++;
                 perLab.get(k[5])[2]++;
             }
-            tLapor.data().addRow(new Object[]{k[0], k[4], k[5], teksStatus(k[6], "0"), k[7], k[2] + " · " + k[1], k[8], teksStatus(k[9], "0")});
+            tLapor.data().addRow(new Object[] { k[0], k[4], k[5], teksStatus(k[6], "0"), k[7], k[2] + " · " + k[1],
+                    k[8], teksStatus(k[9], "0") });
         }
         tBlokir.data().setRowCount(0);
         String[][] dataBlokir = baris(blokir);
-        for (String[] k : dataBlokir) tBlokir.data().addRow(new Object[]{k[0], k[1], k[2].replace('T', ' ')});
+        for (String[] k : dataBlokir)
+            tBlokir.data().addRow(new Object[] { k[0], k[1], k[2].replace('T', ' ') });
 
         kMinta.atur(String.valueOf(menunggu));
         kPinjam.atur(String.valueOf(dipinjam));
@@ -456,7 +526,8 @@ public class PetugasApp extends JFrame {
             } else if (p[0].equals("EVENT") && !p[1].equals(idEventTerakhir)) {
                 idEventTerakhir = p[1];
                 aktivitas.add(0, LocalTime.now().withNano(0) + "|" + p[2] + "|" + p[3]);
-                if (aktivitas.size() > 60) aktivitas.remove(60);
+                if (aktivitas.size() > 60)
+                    aktivitas.remove(60);
                 if (p[2].matches("MINTA|TERLAMBAT|LAPOR")) {
                     Toolkit.getDefaultToolkit().beep();
                     notifikasi.tampil((p[2].equals("MINTA") ? "Permintaan baru: " : "") + p[3],
@@ -469,10 +540,21 @@ public class PetugasApp extends JFrame {
 
     public static void main(String[] args) {
         Tema.pasang();
-        String host = args.length > 0 ? args[0] : JOptionPane.showInputDialog(null, "IP server:", "localhost");
-        if (host == null || host.isBlank()) return;
+        String host = args.length > 0 ? args[0] : null;
+        if (host == null) {
+            Isian fHost = new Isian("Contoh: 192.168.1.10");
+            fHost.setText("localhost");
+            KotakDialog.Formulir isi = new KotakDialog.Formulir().kolom("IP server", fHost);
+            if (!KotakDialog.formulir(null, "Masuk sebagai Petugas",
+                    "Isi alamat komputer yang menjalankan LabSync Server.", Ikon.Jenis.PENGGUNA, isi, "Sambungkan",
+                    () -> fHost.getText().isBlank() ? "IP server belum diisi" : null)) {
+                return;
+            }
+            host = fHost.getText();
+        }
+        String hostFinal = host;
         SwingUtilities.invokeLater(() -> {
-            PetugasApp app = new PetugasApp(host.trim());
+            PetugasApp app = new PetugasApp(hostFinal.trim());
             try {
                 Siaran.dengarkan(app::terimaSiaran, "Penerima-UDP");
             } catch (IOException e) {

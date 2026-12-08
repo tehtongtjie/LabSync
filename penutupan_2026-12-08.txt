@@ -1,11 +1,11 @@
-LAPORAN PENUTUPAN LAB - 2026-12-08 15:08:57
+LAPORAN PENUTUPAN LAB - 2026-12-08 15:48:39
 Untuk petugas yang mengunci lab. Cocokkan dengan kondisi fisik di ruangan.
 
 === Lab 1 Sistem Cerdas dan Aplikasi ===
-Belum dikembalikan (1):
-  - Kabel HDMI | AYU LIZA (F1D02310003) | PJ-0007 | dipakai di Lab 1 Sistem Cerdas dan Aplikasi
-Sudah dikembalikan, perlu dicek fisik (1):
-  - Headphone | AYU LIZA (F1D02310003) | PJ-0006 | Dilaporkan baik
+Belum dikembalikan (0):
+  (tidak ada)
+Sudah dikembalikan, perlu dicek fisik (0):
+  (tidak ada)
 Rusak / hilang, belum ditangani (0):
   (tidak ada)
 

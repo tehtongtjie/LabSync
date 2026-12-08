@@ -26,9 +26,10 @@ import java.util.concurrent.Executors;
  * SERVER LabSync. Dijalankan di laptop petugas (ruang prodi), paling pertama.
  *
  * Argumen opsional (bisa digabung):
- *   demo=10       -> lab dianggap buka sekarang dan tutup 10 menit lagi, "1 jam" pinjam = 1 menit
- *   tidak-aman    -> sinkronisasi dimatikan, untuk demo race condition
- *   paksa-libur   -> pura-pura hari ini libur nasional
+ * demo=10 -> lab dianggap buka sekarang dan tutup 10 menit lagi, "1 jam" pinjam
+ * = 1 menit
+ * tidak-aman -> sinkronisasi dimatikan, untuk demo race condition
+ * paksa-libur -> pura-pura hari ini libur nasional
  */
 public class LabSyncServer {
 
@@ -36,14 +37,19 @@ public class LabSyncServer {
         boolean modeAman = true, paksaLibur = false;
         JamOperasional jam = JamOperasional.normal();
         for (String a : args) {
-            if (a.equalsIgnoreCase("tidak-aman")) modeAman = false;
-            if (a.equalsIgnoreCase("paksa-libur")) paksaLibur = true;
-            if (a.toLowerCase().startsWith("demo=")) jam = JamOperasional.demo(Integer.parseInt(a.substring(5)));
+            if (a.equalsIgnoreCase("tidak-aman"))
+                modeAman = false;
+            if (a.equalsIgnoreCase("paksa-libur"))
+                paksaLibur = true;
+            if (a.toLowerCase().startsWith("demo="))
+                jam = JamOperasional.demo(Integer.parseInt(a.substring(5)));
         }
 
-        System.out.println("===== LabSync: Peminjaman Alat Lab Real-time dengan Anti-Rebutan Berbasis Socket TCP/UDP =====");
+        System.out.println(
+                "===== LabSync: Peminjaman Alat Lab Real-time dengan Anti-Rebutan Berbasis Socket TCP/UDP =====");
         System.out.println("Sinkronisasi : " + (modeAman ? "AMAN (synchronized)" : "TIDAK AMAN (demo race condition)"));
-        System.out.println("Jam lab      : " + jam.teks() + (jam.isDemo() ? "  (MODE DEMO, 1 jam pinjam = 1 menit)" : ""));
+        System.out.println(
+                "Jam lab      : " + jam.teks() + (jam.isDemo() ? "  (MODE DEMO, 1 jam pinjam = 1 menit)" : ""));
 
         // MODUL 2 + 1: perbarui inventaris dari internet (kalau diatur), cek hari libur
         SumberInventaris.sinkronkan();
@@ -58,8 +64,9 @@ public class LabSyncServer {
                 + manajer.jumlahPinjamanAktif() + " pinjaman aktif dipulihkan dari file");
         System.out.println("IP petugas   : " + ipPetugas);
 
-        // MODUL 6 + 3: thread penjadwal (siaran status, keterlambatan, pengingat, penutupan)
-        Siaran.Pengirim siaran = new Siaran.Pengirim();
+        // MODUL 6 + 3: thread penjadwal (siaran status, keterlambatan, pengingat,
+        // penutupan)
+        Siaran.Pengirim siaran = new Siaran.Pengirim(manajer.getSesi());
         Thread penjadwal = new Thread(() -> jalankanPenjadwal(manajer, siaran), "Penjadwal");
         penjadwal.setDaemon(true);
         penjadwal.start();
@@ -80,10 +87,10 @@ public class LabSyncServer {
 
     /**
      * Berjalan terus tiap 2 detik:
-     *  - siarkan status lab dan stok ke semua aplikasi
-     *  - umumkan pinjaman yang lewat batas waktu
-     *  - kirim pengingat 30 dan 10 menit sebelum lab tutup
-     *  - jalankan proses penutupan saat jam tutup (sekali sehari)
+     * - siarkan status lab dan stok ke semua aplikasi
+     * - umumkan pinjaman yang lewat batas waktu
+     * - kirim pengingat 30 dan 10 menit sebelum lab tutup
+     * - jalankan proses penutupan saat jam tutup (sekali sehari)
      */
     private static void jalankanPenjadwal(ManajerLab m, Siaran.Pengirim s) {
         Set<String> sudahDiumumkan = new HashSet<>();
@@ -108,18 +115,23 @@ public class LabSyncServer {
                 long sisa = jam.menitMenujuTutup();
                 if (sisa <= 30 && !pengingat30) {
                     pengingat30 = true;
-                    s.kirimEvent("PENGINGAT", "Lab tutup " + sisa + " menit lagi. Segera kembalikan barang yang dipinjam.");
+                    s.kirimEvent("PENGINGAT",
+                            "Lab tutup " + sisa + " menit lagi. Segera kembalikan barang yang dipinjam.");
                     System.out.println("[PENGINGAT] Lab tutup " + sisa + " menit lagi");
                 }
                 if (sisa <= 10 && !pengingat10) {
                     pengingat10 = true;
-                    s.kirimEvent("PENGINGAT", "Lab tutup " + sisa + " menit lagi! Barang yang belum kembali akan dicatat.");
+                    s.kirimEvent("PENGINGAT",
+                            "Lab tutup " + sisa + " menit lagi! Barang yang belum kembali akan dicatat.");
                     System.out.println("[PENGINGAT] Lab tutup " + sisa + " menit lagi");
                 }
             } else if (!jam.sedangBuka() && LocalTime.now().isAfter(jam.getTutup())
                     && !LocalDate.now().equals(tanggalTutup)) {
                 tanggalTutup = LocalDate.now();
-                Aksi.penutupan(m, s);
+                // kalau petugas sudah menutup manual, laporan penutupan tidak perlu dibuat dua
+                // kali
+                if (m.getAlasanTutup() == null)
+                    Aksi.penutupan(m, s);
             }
 
             try {
@@ -133,9 +145,11 @@ public class LabSyncServer {
     private static void tampilkanIP() throws IOException {
         System.out.println("IP laptop ini (isi di Aplikasi Lab dan Dashboard Petugas):");
         for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-            if (!ni.isUp() || ni.isLoopback()) continue;
+            if (!ni.isUp() || ni.isLoopback())
+                continue;
             for (InetAddress a : Collections.list(ni.getInetAddresses())) {
-                if (a instanceof Inet4Address) System.out.println("   " + a.getHostAddress() + "   (" + ni.getDisplayName() + ")");
+                if (a instanceof Inet4Address)
+                    System.out.println("   " + a.getHostAddress() + "   (" + ni.getDisplayName() + ")");
             }
         }
         System.out.println("   localhost   (kalau di laptop yang sama)");
