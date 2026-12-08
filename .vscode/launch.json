@@ -1,0 +1,83 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "1. Server",
+            "request": "launch",
+            "mainClass": "peminjaman.PinjamServer",
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "type": "java",
+            "name": "1b. Server (TIDAK AMAN, demo rebutan)",
+            "request": "launch",
+            "mainClass": "peminjaman.PinjamServer",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "tidak-aman"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "1c. Server (demo cepat, batas 1 menit)",
+            "request": "launch",
+            "mainClass": "peminjaman.PinjamServer",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "demo-cepat"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "1d. Server (simulasi hari libur)",
+            "request": "launch",
+            "mainClass": "peminjaman.PinjamServer",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "paksa-libur"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "2. Petugas",
+            "request": "launch",
+            "mainClass": "peminjaman.PetugasApp",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "localhost"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "3. Mahasiswa (login manual)",
+            "request": "launch",
+            "mainClass": "peminjaman.MahasiswaApp",
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "type": "java",
+            "name": "3b. Mahasiswa contoh - Lalu Rifqi",
+            "request": "launch",
+            "mainClass": "peminjaman.MahasiswaApp",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "localhost",
+                "F1D02310071",
+                "Lalu Rifqi"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "4. Uji Rebutan (30 mahasiswa, stok 1)",
+            "request": "launch",
+            "mainClass": "peminjaman.UjiRebutan",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "localhost",
+                "30",
+                "EXT"
+            ]
+        }
+    ]
+}

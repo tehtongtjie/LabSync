@@ -1,0 +1,2 @@
+# Tempel link CSV Google Sheets (File > Share > Publish to web > CSV) di baris bawah ini.
+# Kosongkan kalau ingin memakai alat.csv lokal saja.
