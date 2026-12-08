@@ -3,36 +3,37 @@
     "configurations": [
         {
             "type": "java",
-            "name": "1. Server",
+            "name": "1. Server (jam asli 08.00-17.00)",
             "request": "launch",
-            "mainClass": "peminjaman.PinjamServer",
+            "mainClass": "labsync.server.LabSyncServer",
             "cwd": "${workspaceFolder}"
         },
         {
             "type": "java",
-            "name": "1b. Server (TIDAK AMAN, demo rebutan)",
+            "name": "1b. Server DEMO (lab tutup 15 menit lagi)",
             "request": "launch",
-            "mainClass": "peminjaman.PinjamServer",
+            "mainClass": "labsync.server.LabSyncServer",
             "cwd": "${workspaceFolder}",
             "args": [
+                "demo=15"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "1c. Server TIDAK AMAN (demo rebutan)",
+            "request": "launch",
+            "mainClass": "labsync.server.LabSyncServer",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "demo=15",
                 "tidak-aman"
             ]
         },
         {
             "type": "java",
-            "name": "1c. Server (demo cepat, batas 1 menit)",
+            "name": "1d. Server simulasi hari libur",
             "request": "launch",
-            "mainClass": "peminjaman.PinjamServer",
-            "cwd": "${workspaceFolder}",
-            "args": [
-                "demo-cepat"
-            ]
-        },
-        {
-            "type": "java",
-            "name": "1d. Server (simulasi hari libur)",
-            "request": "launch",
-            "mainClass": "peminjaman.PinjamServer",
+            "mainClass": "labsync.server.LabSyncServer",
             "cwd": "${workspaceFolder}",
             "args": [
                 "paksa-libur"
@@ -40,9 +41,9 @@
         },
         {
             "type": "java",
-            "name": "2. Petugas",
+            "name": "2. Dashboard Petugas",
             "request": "launch",
-            "mainClass": "peminjaman.PetugasApp",
+            "mainClass": "labsync.petugas.PetugasApp",
             "cwd": "${workspaceFolder}",
             "args": [
                 "localhost"
@@ -50,33 +51,75 @@
         },
         {
             "type": "java",
-            "name": "3. Mahasiswa (login manual)",
+            "name": "3. Komputer Lab (isi IP server dan pilih lab)",
             "request": "launch",
-            "mainClass": "peminjaman.MahasiswaApp",
+            "mainClass": "labsync.lab.AplikasiLab",
             "cwd": "${workspaceFolder}"
         },
         {
             "type": "java",
-            "name": "3b. Mahasiswa contoh - Lalu Rifqi",
+            "name": "3a. Komputer Lab 1 (localhost)",
             "request": "launch",
-            "mainClass": "peminjaman.MahasiswaApp",
+            "mainClass": "labsync.lab.AplikasiLab",
             "cwd": "${workspaceFolder}",
             "args": [
                 "localhost",
-                "F1D02310071",
-                "Lalu Rifqi"
+                "L1"
             ]
         },
         {
             "type": "java",
-            "name": "4. Uji Rebutan (30 mahasiswa, stok 1)",
+            "name": "3b. Komputer Lab 2 (localhost)",
             "request": "launch",
-            "mainClass": "peminjaman.UjiRebutan",
+            "mainClass": "labsync.lab.AplikasiLab",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "localhost",
+                "L2"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "3c. Komputer Lab 3 (localhost)",
+            "request": "launch",
+            "mainClass": "labsync.lab.AplikasiLab",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "localhost",
+                "L3"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "3d. Komputer Lab 4 (localhost)",
+            "request": "launch",
+            "mainClass": "labsync.lab.AplikasiLab",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "localhost",
+                "L4"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "4. Uji Rebutan (30 mahasiswa, pointer Lab 1)",
+            "request": "launch",
+            "mainClass": "labsync.demo.UjiRebutan",
             "cwd": "${workspaceFolder}",
             "args": [
                 "localhost",
                 "30",
-                "EXT"
+                "L1-PTR"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "4b. Arena Rebutan (visual)",
+            "request": "launch",
+            "mainClass": "labsync.demo.ArenaRebutan",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "localhost"
             ]
         }
     ]

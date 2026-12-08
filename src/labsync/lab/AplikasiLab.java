@@ -1,0 +1,715 @@
+package labsync.lab;
+
+import labsync.jaringan.KlienTCP;
+import labsync.jaringan.Protokol;
+import labsync.jaringan.Siaran;
+import labsync.ui.BatangStok;
+import labsync.ui.Ikon;
+import labsync.ui.Isian;
+import labsync.ui.Kartu;
+import labsync.ui.KotakKode;
+import labsync.ui.Lencana;
+import labsync.ui.Logo;
+import labsync.ui.Notifikasi;
+import labsync.ui.Segmen;
+import labsync.ui.Tema;
+import labsync.ui.Tombol;
+
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.ButtonGroup;
+import javax.swing.JComboBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JRadioButton;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import java.awt.AWTEvent;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Toolkit;
+import java.io.IOException;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Aplikasi di KOMPUTER LAB. Mahasiswa meminjam dan mengembalikan barang di sini.
+ * Labnya ditentukan saat aplikasi dibuka, jadi tidak bisa dipakai dari HP atau laptop pribadi.
+ *
+ *  Layar 1 (awal)      : form masuk (NIM, nama) + barang lab ini yang sedang dipinjam
+ *  Layar 2 (mahasiswa) : pinjam barang lab ini / lab lain, kembalikan, lapor kerusakan, keluar
+ *
+ * Argumen opsional: [IP server] [kode lab], misalnya: localhost L1
+ */
+public class AplikasiLab extends JFrame {
+
+    private static final int KELUAR_OTOMATIS_DETIK = 180;   // komputer lab dipakai bergantian
+
+    private final KlienTCP klien;
+    private final String lab;
+
+    private final Map<String, String[]> barang = new LinkedHashMap<>();   // id -> kolom barang
+    private final List<String[]> pinjamanSaya = new ArrayList<>();
+    private String nim = null;
+    private String nama = null;
+
+    private final CardLayout kartuLayar = new CardLayout();
+    private final JPanel layar = new JPanel(kartuLayar);
+    private final JLabel jam = Tema.label("--:--:--", Font.BOLD, 18, Tema.TEKS);
+    private final Lencana lencanaStatus = new Lencana("Menghubungkan...");
+    private final Notifikasi banner = new Notifikasi();
+    private final Notifikasi notifikasi = new Notifikasi();
+    private final JPanel daftarDipinjamLab = new JPanel();
+    private final Isian isianNim = new Isian("Contoh: F1D02310071");
+    private final Isian isianNama = new Isian("Nama lengkap");
+    private final JLabel sapaan = Tema.label("", Font.BOLD, 22, Tema.TEKS);
+    private final JLabel subSapaan = Tema.label("", Font.PLAIN, 13, Tema.TEKS_2);
+    private final JLabel infoLab = Tema.label("", Font.PLAIN, 13, Tema.TEKS_2);
+    private final JPanel gridBarang = new JPanel(new GridLayout(0, 3, 14, 14));
+    private final JPanel daftarSaya = new JPanel();
+    private final Lencana jumlahSaya = new Lencana("0 / 2", Tema.UTAMA, false);
+    private final JLabel labelSiaran = Tema.label(" ", Font.PLAIN, 12, Tema.PUDAR);
+    private Segmen pilihLab;
+
+    private volatile long terakhirSiaran = 0;
+    private volatile long terakhirAktif = System.currentTimeMillis();
+    private String idEventTerakhir = "";
+    private String statusLab = "STATUS|0|0|08:00|17:00|-";
+
+    public AplikasiLab(String host, String lab) {
+        super("LabSync · Komputer " + Protokol.namaLab(lab));
+        this.klien = new KlienTCP(host);
+        this.lab = lab;
+        getContentPane().setBackground(Tema.LATAR);
+
+        layar.setOpaque(false);
+        layar.add(buatLayarAwal(), "AWAL");
+        layar.add(buatLayarMahasiswa(), "MAHASISWA");
+
+        JPanel atasIsi = new JPanel(new BorderLayout());
+        atasIsi.setOpaque(false);
+        atasIsi.setBorder(BorderFactory.createEmptyBorder(16, 28, 0, 28));
+        atasIsi.add(banner);
+        atasIsi.setVisible(false);   // muncul hanya saat ada pengingat dari server
+
+        JPanel bawah = new JPanel(new BorderLayout(0, 6));
+        bawah.setOpaque(false);
+        bawah.setBorder(BorderFactory.createEmptyBorder(0, 28, 10, 28));
+        bawah.add(notifikasi, BorderLayout.CENTER);
+        labelSiaran.setHorizontalAlignment(JLabel.RIGHT);
+        bawah.add(labelSiaran, BorderLayout.SOUTH);
+
+        JPanel tengah = new JPanel(new BorderLayout());
+        tengah.setOpaque(false);
+        tengah.add(atasIsi, BorderLayout.NORTH);
+        tengah.add(layar, BorderLayout.CENTER);
+        tengah.add(bawah, BorderLayout.SOUTH);
+
+        setLayout(new BorderLayout());
+        add(buatBilahAtas(), BorderLayout.NORTH);
+        add(tengah, BorderLayout.CENTER);
+        setSize(1240, 800);
+        setMinimumSize(new Dimension(1050, 680));
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+
+        // setiap gerakan mouse / ketikan dianggap "masih dipakai"
+        Toolkit.getDefaultToolkit().addAWTEventListener(e -> terakhirAktif = System.currentTimeMillis(),
+                AWTEvent.MOUSE_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
+        new Timer(1000, e -> tiapDetik()).start();
+        new Timer(10000, e -> muatUlang()).start();
+    }
+
+    // =====================================================================
+    // BILAH ATAS: logo, nama lab, jam, status
+    // =====================================================================
+    private JPanel buatBilahAtas() {
+        JPanel kiri = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        kiri.setOpaque(false);
+        kiri.add(new Logo(34));
+        kiri.add(Tema.label("LabSync", Font.BOLD, 18, Tema.TEKS));
+        JLabel garis = Tema.label("/", Font.PLAIN, 18, Tema.GARIS_TEBAL);
+        kiri.add(garis);
+        kiri.add(Tema.label(Protokol.namaLab(lab), Font.PLAIN, 16, Tema.TEKS_2));
+
+        JPanel kanan = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
+        kanan.setOpaque(false);
+        kanan.add(lencanaStatus);
+        jam.setIcon(new Ikon(Ikon.Jenis.JAM, 18, Tema.TEKS_2));
+        jam.setIconTextGap(8);
+        kanan.add(jam);
+
+        JPanel p = new JPanel(new BorderLayout());
+        p.setBackground(Tema.PERMUKAAN);
+        p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Tema.GARIS),
+                BorderFactory.createEmptyBorder(14, 22, 14, 26)));
+        p.add(kiri, BorderLayout.WEST);
+        p.add(kanan, BorderLayout.EAST);
+        return p;
+    }
+
+    // =====================================================================
+    // LAYAR 1: AWAL
+    // =====================================================================
+    private JPanel buatLayarAwal() {
+        Kartu form = new Kartu(new BorderLayout(0, 22), 32);
+        JPanel atas = new JPanel(new BorderLayout(0, 6));
+        atas.setOpaque(false);
+        atas.add(new Lencana("Komputer peminjaman", Tema.UTAMA, false), BorderLayout.NORTH);
+        JPanel teksAtas = new JPanel(new BorderLayout(0, 6));
+        teksAtas.setOpaque(false);
+        teksAtas.add(Tema.label("Selamat datang", Font.BOLD, 26, Tema.TEKS), BorderLayout.NORTH);
+        teksAtas.add(Tema.label("<html>Masukkan identitasmu untuk meminjam atau mengembalikan barang.</html>", Font.PLAIN, 14, Tema.TEKS_2), BorderLayout.SOUTH);
+        JPanel bungkusLencana = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        bungkusLencana.setOpaque(false);
+        bungkusLencana.add(new Lencana(Protokol.namaLab(lab), Tema.UTAMA, false));
+        atas.add(bungkusLencana, BorderLayout.NORTH);
+        atas.add(teksAtas, BorderLayout.CENTER);
+
+        JPanel isian = new JPanel();
+        isian.setOpaque(false);
+        isian.setLayout(new BoxLayout(isian, BoxLayout.Y_AXIS));
+        for (Object o : new Object[]{"NIM", isianNim, 16, "Nama", isianNama}) {
+            javax.swing.JComponent c = o instanceof String ? Tema.label((String) o, Font.BOLD, 13, Tema.TEKS)
+                    : o instanceof Integer ? (javax.swing.JComponent) Box.createVerticalStrut((Integer) o)
+                    : (javax.swing.JComponent) o;
+            c.setAlignmentX(LEFT_ALIGNMENT);
+            if (c instanceof Isian) c.setMaximumSize(new Dimension(Integer.MAX_VALUE, c.getPreferredSize().height));
+            if (o instanceof String) c.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+            isian.add(c);
+        }
+        isianNama.addActionListener(e -> masuk());
+        isianNim.addActionListener(e -> isianNama.requestFocus());
+
+        Tombol masuk = new Tombol("Masuk", Tombol.Gaya.PRIMER, Ikon.Jenis.PENGGUNA);
+        masuk.setFont(Tema.huruf(Font.BOLD, 15));
+        masuk.setBorder(BorderFactory.createEmptyBorder(13, 16, 13, 16));
+        masuk.addActionListener(e -> masuk());
+
+        JPanel aturan = new JPanel(new GridLayout(0, 1, 0, 8));
+        aturan.setOpaque(false);
+        aturan.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Tema.GARIS),
+                BorderFactory.createEmptyBorder(18, 0, 0, 0)));
+        aturan.add(Tema.label("ATURAN PEMINJAMAN", Font.BOLD, 11, Tema.PUDAR));
+        for (String a : new String[]{"Maksimal " + Protokol.MAKS_PINJAM_PER_MAHASISWA + " barang per mahasiswa",
+                "Semua barang wajib kembali sebelum lab tutup",
+                "Barang dari lab lain perlu persetujuan petugas",
+                "Komputer, keyboard, dan mouse tidak boleh dibawa",
+                "Tidak kembali, rusak, atau hilang = akun diblokir"}) {
+            JLabel l = Tema.label(a, Font.PLAIN, 13, Tema.TEKS_2);
+            l.setIcon(new Ikon(Ikon.Jenis.CEK, 15, Tema.SUKSES));
+            l.setIconTextGap(10);
+            aturan.add(l);
+        }
+
+        JPanel tengahForm = new JPanel(new BorderLayout(0, 20));
+        tengahForm.setOpaque(false);
+        JPanel isianDanTombol = new JPanel(new BorderLayout(0, 20));
+        isianDanTombol.setOpaque(false);
+        isianDanTombol.add(isian, BorderLayout.CENTER);
+        isianDanTombol.add(masuk, BorderLayout.SOUTH);
+        tengahForm.add(isianDanTombol, BorderLayout.NORTH);
+        tengahForm.add(aturan, BorderLayout.SOUTH);
+        form.add(atas, BorderLayout.NORTH);
+        form.add(tengahForm, BorderLayout.CENTER);
+        form.setPreferredSize(new Dimension(460, 0));
+
+        daftarDipinjamLab.setOpaque(false);
+        daftarDipinjamLab.setLayout(new BoxLayout(daftarDipinjamLab, BoxLayout.Y_AXIS));
+        Kartu info = new Kartu(new BorderLayout(0, 16), 24);
+        info.add(judul("Sedang dipinjam dari lab ini", "Diperbarui otomatis lewat siaran dari server"), BorderLayout.NORTH);
+        info.add(Tema.gulir(daftarDipinjamLab), BorderLayout.CENTER);
+
+        JPanel p = new JPanel(new BorderLayout(20, 0));
+        p.setOpaque(false);
+        p.setBorder(BorderFactory.createEmptyBorder(20, 28, 14, 28));
+        p.add(form, BorderLayout.WEST);
+        p.add(info, BorderLayout.CENTER);
+        return p;
+    }
+
+    private static JPanel judul(String teks, String ket) {
+        JPanel p = new JPanel(new BorderLayout(0, 3));
+        p.setOpaque(false);
+        p.add(Tema.label(teks, Font.BOLD, 17, Tema.TEKS), BorderLayout.NORTH);
+        if (ket != null) p.add(Tema.label(ket, Font.PLAIN, 13, Tema.PUDAR), BorderLayout.SOUTH);
+        return p;
+    }
+
+    // =====================================================================
+    // LAYAR 2: MAHASISWA
+    // =====================================================================
+    private JPanel buatLayarMahasiswa() {
+        // kepala: sapaan + tombol
+        Tombol lapor = new Tombol("Lapor Kerusakan", Tombol.Gaya.SEKUNDER, Ikon.Jenis.PERINGATAN);
+        lapor.addActionListener(e -> laporKerusakan());
+        Tombol keluar = new Tombol("Selesai & Keluar", Tombol.Gaya.SEKUNDER, Ikon.Jenis.KELUAR);
+        keluar.addActionListener(e -> keluar("Terima kasih, sampai jumpa!"));
+        JPanel tombol = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        tombol.setOpaque(false);
+        tombol.add(lapor);
+        tombol.add(keluar);
+        JPanel teksSapaan = new JPanel(new BorderLayout(0, 3));
+        teksSapaan.setOpaque(false);
+        teksSapaan.add(sapaan, BorderLayout.NORTH);
+        teksSapaan.add(subSapaan, BorderLayout.SOUTH);
+        JPanel kepala = new JPanel(new BorderLayout());
+        kepala.setOpaque(false);
+        kepala.add(teksSapaan, BorderLayout.WEST);
+        kepala.add(tombol, BorderLayout.EAST);
+
+        // pilihan lab
+        String[] nama = new String[Protokol.LAB.length];
+        int indeksLabIni = 0;
+        for (int i = 0; i < nama.length; i++) {
+            nama[i] = Protokol.LAB[i][1].substring(0, 5) + (Protokol.LAB[i][0].equals(lab) ? "  (lab ini)" : "");
+            if (Protokol.LAB[i][0].equals(lab)) indeksLabIni = i;
+        }
+        pilihLab = new Segmen(nama, i -> gambarBarang());
+        pilihLab.pilih(indeksLabIni);
+        JPanel barisLab = new JPanel(new BorderLayout(16, 0));
+        barisLab.setOpaque(false);
+        JPanel bungkusSegmen = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        bungkusSegmen.setOpaque(false);
+        bungkusSegmen.add(pilihLab);
+        barisLab.add(bungkusSegmen, BorderLayout.WEST);
+        barisLab.add(infoLab, BorderLayout.CENTER);
+
+        gridBarang.setOpaque(false);
+        JPanel bungkusGrid = new PanelIkutLebar();
+        bungkusGrid.setOpaque(false);
+        bungkusGrid.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 14));
+        bungkusGrid.add(gridBarang, BorderLayout.NORTH);
+
+        JPanel kiri = new JPanel(new BorderLayout(0, 16));
+        kiri.setOpaque(false);
+        kiri.add(barisLab, BorderLayout.NORTH);
+        kiri.add(Tema.gulir(bungkusGrid), BorderLayout.CENTER);
+
+        // panel kanan: pinjaman saya
+        daftarSaya.setOpaque(false);
+        daftarSaya.setLayout(new BoxLayout(daftarSaya, BoxLayout.Y_AXIS));
+        JPanel kepalaSaya = new JPanel(new BorderLayout());
+        kepalaSaya.setOpaque(false);
+        kepalaSaya.add(Tema.label("Pinjaman saya", Font.BOLD, 17, Tema.TEKS), BorderLayout.WEST);
+        kepalaSaya.add(jumlahSaya, BorderLayout.EAST);
+        Kartu kanan = new Kartu(new BorderLayout(0, 14), 20);
+        kanan.add(kepalaSaya, BorderLayout.NORTH);
+        kanan.add(Tema.gulir(daftarSaya), BorderLayout.CENTER);
+        kanan.setPreferredSize(new Dimension(370, 0));
+
+        JPanel badan = new JPanel(new BorderLayout(20, 0));
+        badan.setOpaque(false);
+        badan.add(kiri, BorderLayout.CENTER);
+        badan.add(kanan, BorderLayout.EAST);
+
+        JPanel p = new JPanel(new BorderLayout(0, 20));
+        p.setOpaque(false);
+        p.setBorder(BorderFactory.createEmptyBorder(20, 28, 14, 28));
+        p.add(kepala, BorderLayout.NORTH);
+        p.add(badan, BorderLayout.CENTER);
+        return p;
+    }
+
+    private String labTerpilih() {
+        return Protokol.LAB[pilihLab.terpilih()][0];
+    }
+
+    /** Kartu barang untuk lab yang dipilih (hanya barang yang boleh dipinjam). */
+    private void gambarBarang() {
+        gridBarang.removeAll();
+        String labBarang = labTerpilih();
+        boolean lintas = !labBarang.equals(lab);
+        infoLab.setText(lintas ? "Barang dari lab lain perlu persetujuan petugas di prodi" : "Barang di lab ini langsung bisa dipinjam");
+        infoLab.setIcon(new Ikon(lintas ? Ikon.Jenis.PERINGATAN : Ikon.Jenis.SETUJU, 16, lintas ? Tema.PERINGATAN : Tema.SUKSES));
+        infoLab.setIconTextGap(8);
+        for (String[] k : barang.values()) {
+            if (!k[1].equals(labBarang) || !k[6].equals("PINJAM")) continue;
+            int ada = Integer.parseInt(k[5]), total = Integer.parseInt(k[4]);
+
+            Kartu kartu = new Kartu(new BorderLayout(0, 14), 18);
+            JPanel atas = new JPanel(new BorderLayout(12, 0));
+            atas.setOpaque(false);
+            atas.add(new KotakKode(k[2], 44), BorderLayout.WEST);
+            JPanel teks = new JPanel(new BorderLayout(0, 3));
+            teks.setOpaque(false);
+            teks.add(Tema.label(k[3], Font.BOLD, 14, Tema.TEKS), BorderLayout.NORTH);
+            teks.add(Tema.label(ada + " dari " + total + " tersedia", Font.PLAIN, 12, Tema.TEKS_2), BorderLayout.SOUTH);
+            atas.add(teks, BorderLayout.CENTER);
+
+            BatangStok batang = new BatangStok();
+            batang.atur(ada, total);
+            Tombol pinjam = new Tombol(ada <= 0 ? "Habis" : lintas ? "Minta Pinjam" : "Pinjam",
+                    lintas ? Tombol.Gaya.SEKUNDER : Tombol.Gaya.PRIMER);
+            pinjam.setEnabled(ada > 0);
+            pinjam.addActionListener(e -> pinjam(k[0], k[3]));
+            JPanel bawah = new JPanel(new BorderLayout(0, 14));
+            bawah.setOpaque(false);
+            bawah.add(batang, BorderLayout.NORTH);
+            bawah.add(pinjam, BorderLayout.SOUTH);
+
+            kartu.add(atas, BorderLayout.NORTH);
+            kartu.add(bawah, BorderLayout.SOUTH);
+            gridBarang.add(kartu);
+        }
+        gridBarang.revalidate();
+        gridBarang.repaint();
+    }
+
+    private void gambarPinjamanSaya() {
+        daftarSaya.removeAll();
+        int aktif = 0;
+        for (String[] k : pinjamanSaya) {
+            String status = k[9];
+            if (status.equals("SELESAI") || status.equals("DITOLAK")) continue;
+            if (!status.equals("DIKEMBALIKAN") && !status.equals("RUSAK") && !status.equals("HILANG")) aktif++;
+
+            JPanel item = new JPanel(new BorderLayout(12, 10));
+            item.setOpaque(false);
+            item.setAlignmentX(LEFT_ALIGNMENT);
+            item.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Tema.HOVER),
+                    BorderFactory.createEmptyBorder(12, 0, 14, 0)));
+            JPanel teks = new JPanel(new BorderLayout(0, 3));
+            teks.setOpaque(false);
+            teks.add(Tema.label(k[4], Font.BOLD, 14, Tema.TEKS), BorderLayout.NORTH);
+            teks.add(Tema.label(k[0] + " · " + Protokol.namaLab(k[5]).substring(0, 5) + " · batas " + k[8], Font.PLAIN, 12, Tema.TEKS_2), BorderLayout.SOUTH);
+            item.add(new KotakKode(k[3].substring(3), 40), BorderLayout.WEST);
+            item.add(teks, BorderLayout.CENTER);
+
+            JPanel bawah = new JPanel(new BorderLayout());
+            bawah.setOpaque(false);
+            JPanel kiriBawah = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
+            kiriBawah.setOpaque(false);
+            kiriBawah.add(new Lencana(teksStatus(status, k[10].equals("1"))));
+            bawah.add(kiriBawah, BorderLayout.WEST);
+            if (status.equals("DIPINJAM") || status.equals("TIDAK_KEMBALI")) {
+                Tombol kembali = new Tombol("Kembalikan", Tombol.Gaya.SUKSES).kecil();
+                kembali.addActionListener(e -> kembalikan(k[0], k[4]));
+                bawah.add(kembali, BorderLayout.EAST);
+            }
+            item.add(bawah, BorderLayout.SOUTH);
+            item.setMaximumSize(new Dimension(Integer.MAX_VALUE, item.getPreferredSize().height));
+            daftarSaya.add(item);
+        }
+        if (daftarSaya.getComponentCount() == 0) {
+            JLabel kosong = Tema.label("<html><div style='width:250px'>Belum ada barang yang kamu pinjam. "
+                    + "Pilih barang di sebelah kiri untuk mulai.</div></html>", Font.PLAIN, 13, Tema.PUDAR);
+            kosong.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
+            daftarSaya.add(kosong);
+        }
+        jumlahSaya.atur(aktif + " / " + Protokol.MAKS_PINJAM_PER_MAHASISWA,
+                aktif >= Protokol.MAKS_PINJAM_PER_MAHASISWA ? Tema.PERINGATAN : Tema.UTAMA);
+        daftarSaya.revalidate();
+        daftarSaya.repaint();
+    }
+
+    static String teksStatus(String status, boolean terlambat) {
+        switch (status) {
+            case "MENUNGGU":      return "Menunggu persetujuan";
+            case "DIPINJAM":      return terlambat ? "Terlambat" : "Dipinjam";
+            case "DIKEMBALIKAN":  return "Dikembalikan, dicek petugas";
+            case "TIDAK_KEMBALI": return "Tidak kembali";
+            case "RUSAK":         return "Rusak";
+            case "HILANG":        return "Hilang";
+            default:              return status;
+        }
+    }
+
+    /** Layar awal: barang dari lab ini yang sedang di luar. */
+    private void gambarDipinjamLab(String balasan) {
+        daftarDipinjamLab.removeAll();
+        String[] p = Protokol.pecah(balasan);
+        for (int i = 1; i < p.length; i++) {
+            String[] k = p[i].split(",");
+            if (!k[5].equals(lab)) continue;
+            JPanel baris = new JPanel(new BorderLayout(14, 0));
+            baris.setOpaque(false);
+            baris.setAlignmentX(LEFT_ALIGNMENT);
+            baris.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
+            baris.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Tema.HOVER),
+                    BorderFactory.createEmptyBorder(12, 0, 12, 0)));
+            JPanel teks = new JPanel(new BorderLayout(0, 3));
+            teks.setOpaque(false);
+            teks.add(Tema.label(k[4], Font.BOLD, 14, Tema.TEKS), BorderLayout.NORTH);
+            teks.add(Tema.label(k[2] + " · batas " + k[8] + (k[6].equals(lab) ? "" : " · dibawa ke " + Protokol.namaLab(k[6]).substring(0, 5)),
+                    Font.PLAIN, 12, Tema.TEKS_2), BorderLayout.SOUTH);
+            JPanel kanan = new JPanel(new GridBagLayout());
+            kanan.setOpaque(false);
+            kanan.add(new Lencana(teksStatus(k[9], k[10].equals("1"))));
+            baris.add(new KotakKode(k[3].substring(3), 40), BorderLayout.WEST);
+            baris.add(teks, BorderLayout.CENTER);
+            baris.add(kanan, BorderLayout.EAST);
+            daftarDipinjamLab.add(baris);
+        }
+        if (daftarDipinjamLab.getComponentCount() == 0) {
+            JLabel kosong = Tema.label("Semua barang ada di tempat.", Font.PLAIN, 14, Tema.PUDAR);
+            kosong.setIcon(new Ikon(Ikon.Jenis.SETUJU, 18, Tema.SUKSES));
+            kosong.setIconTextGap(10);
+            daftarDipinjamLab.add(kosong);
+        }
+        daftarDipinjamLab.revalidate();
+        daftarDipinjamLab.repaint();
+    }
+
+    // =====================================================================
+    // AKSI (MODUL 3: komunikasi jaringan di thread terpisah supaya layar tidak hang)
+    // =====================================================================
+    private void diLatar(Runnable tugas) {
+        new Thread(tugas, "AplikasiLab-" + lab).start();
+    }
+
+    void muatUlang() {
+        diLatar(() -> {
+            String daftar = klien.kirim("DAFTAR");
+            String status = klien.kirim("STATUS");
+            String aktif = klien.kirim("PINJAMAN|AKTIF");
+            String saya = nim == null ? null : klien.kirim("PINJAMAN|NIM:" + nim);
+            SwingUtilities.invokeLater(() -> {
+                isiBarang(daftar);
+                if (status.startsWith("STATUS")) statusLab = status;
+                if (aktif.startsWith("DATA")) gambarDipinjamLab(aktif);
+                if (saya != null && nim != null) isiPinjamanSaya(saya);
+            });
+        });
+    }
+
+    private void masuk() {
+        String n = Protokol.bersihkan(isianNim.getText()).toUpperCase();
+        String nm = Protokol.bersihkan(isianNama.getText());
+        if (n.isEmpty() || nm.isEmpty()) {
+            notifikasi.tampil("NIM dan nama wajib diisi", Tema.PERINGATAN);
+            return;
+        }
+        nim = n;
+        nama = nm;
+        sapaan.setText("Halo, " + nama);
+        subSapaan.setText(nim + " · meminjam dari komputer " + Protokol.namaLab(lab));
+        kartuLayar.show(layar, "MAHASISWA");
+        notifikasi.sembunyi();
+        gambarBarang();
+        muatUlang();
+    }
+
+    private void keluar(String pesan) {
+        nim = null;
+        nama = null;
+        pinjamanSaya.clear();
+        isianNim.setText("");
+        isianNama.setText("");
+        kartuLayar.show(layar, "AWAL");
+        notifikasi.tampil(pesan, Tema.UTAMA);
+    }
+
+    private void pinjam(String barangId, String namaBarang) {
+        String n = nim, nm = nama;
+        diLatar(() -> {
+            String b = klien.kirim(Protokol.gabung("PINJAM", n, nm, lab, barangId));
+            String saya = klien.kirim("PINJAMAN|NIM:" + n);
+            SwingUtilities.invokeLater(() -> {
+                String[] p = Protokol.pecah(b);
+                if (p[0].equals("OK") && p[2].equals("MENUNGGU")) {
+                    notifikasi.tampil("Permintaan " + namaBarang + " dikirim ke petugas. Tunggu persetujuan sebelum mengambil barang.", Tema.PERINGATAN);
+                } else if (p[0].equals("OK")) {
+                    notifikasi.tampil(namaBarang + " berhasil dipinjam (" + p[1] + "). Kembalikan sebelum pukul " + p[3] + ".", Tema.SUKSES);
+                } else if (p[0].equals("HABIS")) {
+                    notifikasi.tampil(namaBarang + " habis, keduluan peminjam lain.", Tema.BAHAYA);
+                } else {
+                    notifikasi.tampil(p.length > 1 ? p[1] : b, Tema.BAHAYA);
+                }
+                isiPinjamanSaya(saya);
+            });
+        });
+    }
+
+    private void kembalikan(String id, String namaBarang) {
+        JRadioButton baik = new JRadioButton("Baik, tidak ada masalah", true);
+        JRadioButton rusak = new JRadioButton("Ada kerusakan");
+        ButtonGroup g = new ButtonGroup();
+        g.add(baik);
+        g.add(rusak);
+        JTextField catatan = new JTextField();
+        Object[] isi = {"Taruh " + namaBarang + " kembali di tempatnya, lalu pilih kondisinya:", baik, rusak,
+                " ", "Catatan (wajib kalau rusak):", catatan, " ",
+                "Petugas akan mengecek lewat CCTV atau saat mengunci lab."};
+        if (JOptionPane.showConfirmDialog(this, isi, "Kembalikan barang", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+        if (rusak.isSelected() && catatan.getText().isBlank()) {
+            notifikasi.tampil("Jelaskan kerusakannya di catatan", Tema.PERINGATAN);
+            return;
+        }
+        String n = nim;
+        diLatar(() -> {
+            String b = klien.kirim(Protokol.gabung("KEMBALI", id, n, rusak.isSelected() ? "RUSAK" : "BAIK",
+                    Protokol.bersihkan(catatan.getText())));
+            String saya = klien.kirim("PINJAMAN|NIM:" + n);
+            SwingUtilities.invokeLater(() -> {
+                String[] p = Protokol.pecah(b);
+                notifikasi.tampil(p[0].equals("OK") ? namaBarang + " dikembalikan. " + p[2] + "." : p[1],
+                        p[0].equals("OK") ? Tema.SUKSES : Tema.BAHAYA);
+                isiPinjamanSaya(saya);
+            });
+        });
+    }
+
+    private void laporKerusakan() {
+        JComboBox<String> pilih = new JComboBox<>();
+        List<String> ids = new ArrayList<>();
+        for (String[] k : barang.values()) {
+            if (!k[1].equals(lab)) continue;
+            pilih.addItem(k[3]);
+            ids.add(k[0]);
+        }
+        JTextField ket = new JTextField();
+        Object[] isi = {"Barang di " + Protokol.namaLab(lab) + ":", pilih, " ",
+                "Keterangan (misalnya: PC nomor 12 tidak menyala):", ket};
+        if (JOptionPane.showConfirmDialog(this, isi, "Lapor kerusakan", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION || pilih.getSelectedIndex() < 0) return;
+        String barangId = ids.get(pilih.getSelectedIndex());
+        String n = nim, nm = nama;
+        diLatar(() -> {
+            String b = klien.kirim(Protokol.gabung("LAPOR", n, nm, barangId, Protokol.bersihkan(ket.getText())));
+            SwingUtilities.invokeLater(() -> {
+                String[] p = Protokol.pecah(b);
+                notifikasi.tampil(p[0].equals("OK") ? "Laporan " + p[1] + " terkirim ke petugas. Terima kasih!" : p[1],
+                        p[0].equals("OK") ? Tema.SUKSES : Tema.BAHAYA);
+            });
+        });
+    }
+
+    // =====================================================================
+    // DATA
+    // =====================================================================
+    private void isiBarang(String balasan) {
+        String[] p = Protokol.pecah(balasan);
+        if (!p[0].equals("BARANG")) {
+            notifikasi.tampil(p.length > 1 ? p[1] : balasan, Tema.BAHAYA);
+            return;
+        }
+        barang.clear();
+        for (int i = 1; i < p.length; i++) {
+            String[] k = p[i].split(",");
+            barang.put(k[0], k);
+        }
+        if (nim != null) gambarBarang();
+    }
+
+    private void isiPinjamanSaya(String balasan) {
+        String[] p = Protokol.pecah(balasan);
+        if (!p[0].equals("DATA")) return;
+        pinjamanSaya.clear();
+        for (int i = 1; i < p.length; i++) pinjamanSaya.add(p[i].split(","));
+        gambarPinjamanSaya();
+    }
+
+    private void tiapDetik() {
+        jam.setText(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
+        String[] s = Protokol.pecah(statusLab);
+        if (!s[5].equals("-")) lencanaStatus.atur("Tutup · " + s[5], Tema.BAHAYA);
+        else if (s[1].equals("1")) lencanaStatus.atur("Buka · tutup " + s[4] + " (" + s[2] + " menit lagi)", Tema.SUKSES);
+        else lencanaStatus.atur("Tutup · buka " + s[3] + " - " + s[4], Tema.BAHAYA);
+
+        if (terakhirSiaran > 0 && System.currentTimeMillis() - terakhirSiaran > 6000) {
+            labelSiaran.setForeground(Tema.BAHAYA);
+            labelSiaran.setText("Siaran UDP tidak terdeteksi (server mati atau beda jaringan)");
+        }
+        if (nim != null && System.currentTimeMillis() - terakhirAktif > KELUAR_OTOMATIS_DETIK * 1000L) {
+            keluar("Keluar otomatis karena tidak ada aktivitas selama " + (KELUAR_OTOMATIS_DETIK / 60) + " menit.");
+        }
+    }
+
+    /** MODUL 6: dipanggil dari thread penerima UDP. */
+    private void terimaSiaran(String pesan) {
+        SwingUtilities.invokeLater(() -> {
+            terakhirSiaran = System.currentTimeMillis();
+            labelSiaran.setForeground(Tema.PUDAR);
+            labelSiaran.setText("●  Terhubung · siaran UDP " + LocalTime.now().withNano(0));
+            String[] p = Protokol.pecah(pesan);
+            switch (p[0]) {
+                case "STATUS":
+                    statusLab = pesan;
+                    break;
+                case "STOK":
+                    boolean berubah = false;
+                    for (int i = 1; i < p.length; i++) {
+                        String[] k = p[i].split(",");
+                        String[] b = barang.get(k[0]);
+                        if (b != null && !b[5].equals(k[1])) {
+                            b[5] = k[1];
+                            berubah = true;
+                        }
+                    }
+                    if (berubah && nim != null) gambarBarang();
+                    break;
+                case "EVENT":
+                    if (p[1].equals(idEventTerakhir)) return;   // duplikat dari jaringan lain
+                    idEventTerakhir = p[1];
+                    if (p[2].equals("PENGINGAT") || p[2].equals("TUTUP")) {
+                        banner.getParent().setVisible(true);
+                        banner.tampil(p[3], p[2].equals("TUTUP") ? Tema.BAHAYA : Tema.PERINGATAN, true);
+                        Toolkit.getDefaultToolkit().beep();
+                    }
+                    if (nim != null && (p[2].equals("SETUJU") || p[2].equals("TOLAK")) && p[3].contains("(" + nama + ")")) {
+                        notifikasi.tampil(p[2].equals("SETUJU") ? "Permintaanmu disetujui petugas. Silakan ambil barangnya."
+                                : "Permintaanmu ditolak petugas.", p[2].equals("SETUJU") ? Tema.SUKSES : Tema.BAHAYA);
+                    }
+                    muatUlang();
+                    break;
+                default:
+            }
+        });
+    }
+
+    /** Panel di dalam JScrollPane yang lebarnya selalu mengikuti layar (hanya gulir ke bawah). */
+    private static class PanelIkutLebar extends JPanel implements javax.swing.Scrollable {
+        PanelIkutLebar() {
+            super(new BorderLayout());
+        }
+
+        public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        public int getScrollableUnitIncrement(java.awt.Rectangle r, int o, int d) { return 16; }
+        public int getScrollableBlockIncrement(java.awt.Rectangle r, int o, int d) { return 200; }
+        public boolean getScrollableTracksViewportWidth() { return true; }
+        public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
+    public static void main(String[] args) {
+        Tema.pasang();
+        String host = args.length > 0 ? args[0] : null;
+        String lab = args.length > 1 ? args[1].toUpperCase() : null;
+        if (host == null || lab == null || !Protokol.labValid(lab)) {
+            JTextField fHost = new JTextField(host == null ? "localhost" : host);
+            JComboBox<String> fLab = new JComboBox<>();
+            for (String[] l : Protokol.LAB) fLab.addItem(l[1]);
+            Object[] isi = {"IP server (laptop petugas)", fHost, " ", "Komputer ini ada di", fLab};
+            if (JOptionPane.showConfirmDialog(null, isi, "Pengaturan Komputer Lab",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+            host = fHost.getText().trim();
+            lab = Protokol.LAB[fLab.getSelectedIndex()][0];
+        }
+        String h = host, l = lab;
+        SwingUtilities.invokeLater(() -> {
+            AplikasiLab app = new AplikasiLab(h, l);
+            try {
+                Siaran.dengarkan(app::terimaSiaran, "Penerima-UDP");
+            } catch (IOException e) {
+                app.labelSiaran.setText("Gagal membuka siaran UDP: " + e.getMessage());
+            }
+            app.setLocationByPlatform(true);
+            app.setVisible(true);
+            app.muatUlang();
+        });
+    }
+}

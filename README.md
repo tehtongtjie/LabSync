@@ -1,146 +1,180 @@
-# Aplikasi Peminjaman Alat Lab
+# LabSync: Peminjaman Alat Lab Real-time dengan Anti-Rebutan Berbasis Socket TCP/UDP
 
-Proyek akhir Pemrograman Internet. Mahasiswa melihat stok alat lab (proyektor, kabel HDMI,
-laptop, dan lainnya) secara langsung lalu meminjam. Petugas memantau pinjaman aktif,
-mendapat peringatan keterlambatan, dan mencatat pengembalian.
+Tugas besar Pemrograman Internet. Java Swing tanpa library tambahan (cukup JDK).
 
-Menerapkan Modul 1 sampai 6: Stream I/O, URL & URLConnection, Thread, Sinkronisasi,
-Socket TCP, dan Socket UDP.
+## Latar belakang
 
-## Cara menjalankan di VS Code
+Prodi punya 4 lab: Lab 1 Sistem Cerdas dan Aplikasi, Lab 2 Komunikasi Data dan Sistem Tertanam,
+Lab 3 Sistem Informasi Enterprise, dan Lab 4 Komputer Dasar. Lab buka pukul 08.00 sampai 17.00
+**tanpa petugas yang berjaga**. Lab hanya dipantau lewat CCTV dari ruang prodi di gedung lain,
+dan petugas datang hanya untuk membuka dan mengunci ruangan.
 
-1. Extract zip, lalu **File > Open Folder** dan pilih folder `AplikasiPeminjamanAlat`
-   (folder yang berisi `src`, `.vscode`, dan `README.md`).
-2. Tunggu ekstensi Java selesai memuat proyek (pojok kanan bawah).
-3. Tekan `Ctrl+Shift+D` (Run and Debug). Pilih program di dropdown, lalu klik ▶.
+Masalahnya:
+1. Tidak ada yang mencatat siapa meminjam barang apa (proyektor portable, headphone, kit IoT,
+   colokan roll, bangku, spidol, dan lainnya).
+2. Barang sering dibawa ke lab lain dan tidak jelas apakah benar dikembalikan, rusak, atau hilang.
+3. Petugas di prodi tidak tahu keadaan lab sebelum datang mengunci.
 
-| Pilihan | Fungsi |
-|---|---|
-| 1. Server | Server utama, **jalankan paling pertama** |
-| 1b. Server (TIDAK AMAN) | Demo race condition |
-| 1c. Server (demo cepat) | Batas kembali 1 menit, supaya status TERLAMBAT cepat muncul |
-| 1d. Server (simulasi hari libur) | Lab tutup, peminjaman ditolak |
-| 2. Petugas | Dashboard petugas lab |
-| 3. Mahasiswa (login manual) | Isi NIM dan nama sendiri. Boleh dibuka beberapa kali |
-| 3b. Mahasiswa contoh | Langsung masuk sebagai contoh |
-| 4. Uji Rebutan | 30 mahasiswa palsu merebut alat yang stoknya 1 |
+## Solusi
 
-File data (`alat.csv`, `peminjaman_aktif.csv`, `riwayat_peminjaman.csv`, `sumber_alat.txt`)
-dibuat otomatis di folder proyek saat server pertama kali jalan.
+| Program | Dijalankan di | Fungsi |
+|---|---|---|
+| **LabSyncServer** | 1 laptop khusus server (ruang prodi) | Pusat data dan aturan |
+| **PetugasApp** | Komputer petugas di ruang prodi | Menyetujui pinjam lintas lab, mengecek pengembalian, menangani laporan, mencabut blokir |
+| **AplikasiLab** | Komputer di setiap lab | Mahasiswa meminjam, mengembalikan, dan melapor kerusakan. Hanya bisa dari komputer lab, bukan HP pribadi |
+| **UjiRebutan** | Alat demo (terminal) | 30 mahasiswa palsu berebut 1 barang bersamaan |
+| **ArenaRebutan** | Alat demo (visual), laptop petugas | Sama seperti UjiRebutan, tapi setiap mahasiswa tampil sebagai kotak berwarna |
+
+## Aturan
+
+- Pinjam barang **dari lab tempat komputer itu berada** langsung berhasil.
+- Pinjam barang **dari lab lain** harus **disetujui petugas** dulu.
+- Maksimal **2 barang** per mahasiswa.
+- Komputer, keyboard, dan mouse **tidak bisa dipinjam**, hanya bisa dilaporkan rusak.
+- Semua barang **wajib kembali sebelum lab tutup**. Ada pengingat 30 dan 10 menit sebelum tutup.
+- Saat mengembalikan, mahasiswa memilih kondisi barang (**baik** atau **rusak**).
+  Petugas lalu mengecek lewat CCTV atau saat mengunci lab.
+- **Tidak kembali sampai lab tutup, rusak, atau hilang** membuat mahasiswa **diblokir**
+  sampai urusannya selesai di prodi.
+- Jam 17.00 server otomatis membuat **laporan penutupan** per lab untuk petugas yang mengunci.
+- Petugas **tidak perlu login**: server hanya menerima perintah petugas dari IP yang terdaftar
+  di file `petugas_ip.txt`.
 
 ## Penerapan modul
 
 | Modul | Di mana | Untuk apa |
 |---|---|---|
-| **1. Stream I/O** | `PenyimpananFile`, `SumberInventaris` | Membaca daftar alat dari `alat.csv`. Menyimpan pinjaman aktif ke `peminjaman_aktif.csv` dan **memulihkannya saat server dinyalakan ulang**, jadi data tidak hilang walaupun server mati. Mencatat riwayat ke `riwayat_peminjaman.csv` (mode append) |
-| **2. URL & URLConnection** | `SumberInventaris`, `CekHariLibur` | Mengunduh daftar inventaris dari Google Sheets (petugas cukup mengubah spreadsheet). Mengecek hari libur nasional dari API, karena lab tutup saat libur. Kalau internet mati, memakai file cadangan |
-| **3. Thread** | `PinjamServer`, `HandlerKlien`, GUI | Thread pool, satu thread per aplikasi yang terhubung. Thread penyiar yang mengirim stok tiap 2 detik dan memeriksa keterlambatan. Thread penerima UDP di aplikasi. Komunikasi GUI di thread terpisah supaya jendela tidak hang |
-| **4. Sinkronisasi** | `ManajerPeminjaman` | **Inti proyek**: dua mahasiswa meminjam unit terakhir bersamaan, hanya satu yang boleh berhasil |
-| **5. Socket TCP** | `HandlerKlien`, `KlienTCP` | Pinjam, kembalikan, dan lihat data. Harus pasti sampai |
-| **6. Socket UDP** | `Siaran` | Siaran stok dan kabar (dipinjam, dikembalikan, terlambat) ke semua aplikasi lewat multicast |
+| **1. Stream I/O** | `data/Penyimpanan` | Baca `inventaris.csv`. Simpan dan pulihkan peminjaman, laporan, dan blokir (data tetap ada walau server mati). Riwayat (append). Laporan penutupan harian. Daftar IP petugas |
+| **2. URL** | `data/CekHariLibur`, `data/SumberInventaris` | Cek hari libur nasional dari API (lab tutup). Inventaris bisa diunduh dari Google Sheets |
+| **3. Thread** | `server/LabSyncServer`, semua GUI | Satu thread per aplikasi yang terhubung. Thread penjadwal (status, keterlambatan, pengingat, penutupan). Thread penerima siaran. GUI tidak hang |
+| **4. Sinkronisasi** | `server/ManajerLab` | Dua mahasiswa meminjam unit terakhir bersamaan, hanya satu yang berhasil |
+| **5. TCP** | `server/HandlerKlien`, `jaringan/KlienTCP` | Semua transaksi: pinjam, kembali, setujui, verifikasi, dan lainnya |
+| **6. UDP** | `jaringan/Siaran` | Siaran status lab, stok, dan kabar kejadian ke semua komputer lab dan petugas |
 
-## Race condition yang diselesaikan
+## Struktur folder
 
-Meminjam itu dua langkah, **cek lalu aksi**:
-```java
-if (alat.getTersedia() <= 0) return HABIS;   // 1. cek: masih ada?
-alat.kurangi();                              // 2. aksi: ambil satu
 ```
-Kalau stok tinggal 1 dan dua mahasiswa menekan "Pinjam" bersamaan, keduanya bisa lolos
-pengecekan sebelum salah satu sempat mengurangi stok. Hasilnya dua orang meminjam satu unit
-dan stok jadi minus.
+LabSync/
+├── .vscode/            launch.json (daftar program siap jalan) + settings.json
+├── README.md
+└── src/labsync/
+    ├── server/         LabSyncServer, HandlerKlien, Aksi, ManajerLab, JamOperasional
+    ├── jaringan/       Protokol, KlienTCP, Siaran
+    ├── data/           Penyimpanan, CekHariLibur, SumberInventaris
+    ├── model/          Barang, Peminjaman, Laporan
+    ├── lab/            AplikasiLab              (komputer di lab)
+    ├── petugas/        PetugasApp               (dashboard prodi)
+    ├── demo/           UjiRebutan, ArenaRebutan (bukti sinkronisasi)
+    └── ui/             komponen tampilan: Tema, Kartu, Tombol, Ikon, Lencana, Sidebar,
+                        BilahAtas, Tabel, Isian, Notifikasi, KartuAngka, BatangStok,
+                        Segmen, KotakKode, Logo
+```
 
-Solusinya, seluruh langkah cek dan aksi dibungkus `synchronized (this)` di
-`ManajerPeminjaman.pinjam()`, jadi hanya satu thread yang bisa berada di dalamnya.
+File data (`inventaris.csv`, `peminjaman.csv`, `petugas_ip.txt`, dan lainnya) dibuat otomatis
+oleh server di folder **LabSync** (bukan di `src`).
 
-Hasil pengujian dengan 30 mahasiswa palsu merebut terminal listrik (stok 1):
-
-| Server | Berhasil meminjam | Stok akhir |
+| Package | Isi | Penanggung jawab |
 |---|---|---|
-| Normal (synchronized) | 1 orang | 0 |
-| TIDAK AMAN | 30 orang | -29 |
+| `server` | Server, aturan peminjaman, sinkronisasi (Modul 3, 4, 5) | Qiqi |
+| `lab`, `ui`, `demo` | Aplikasi komputer lab, komponen tampilan, demo rebutan | Majdi |
+| `petugas`, `jaringan/Siaran`, `data` | Dashboard petugas, siaran UDP, file, URL (Modul 1, 2, 6) | Ayu |
+| `model`, `jaringan/Protokol`, `jaringan/KlienTCP` | Data dan format pesan bersama | Semua |
 
-Data bersama lain yang juga diamankan: `peminjaman aktif` (`Collections.synchronizedMap`,
-iterasi dibungkus `synchronized`), nomor ID pinjaman (`AtomicInteger`), dan socket pengirim
-UDP (`synchronized kirim`).
+## Tampilan
 
-**Kenapa tidak deadlock?** Tidak ada blok `synchronized` yang mengambil kunci kedua di
-dalamnya. Deadlock butuh thread yang memegang satu kunci sambil menunggu kunci lain.
+Semua jendela memakai komponen dari package `ui` supaya seragam: latar abu muda, kartu putih
+bersudut bulat, satu warna utama (indigo), dan label status berwarna (hijau = aman,
+kuning = menunggu, merah = bermasalah). Semua digambar sendiri dengan Java2D, jadi tidak perlu
+library tambahan seperti FlatLaf.
+
+## Cara menjalankan
+
+Buka folder **LabSync** di VS Code, tekan `Ctrl+Shift+D`, pilih program di dropdown, lalu klik ▶.
+
+| Pilihan | Untuk |
+|---|---|
+| 1. Server (jam asli 08.00-17.00) | Pemakaian normal |
+| 1b. Server DEMO | **Presentasi**: lab tutup 15 menit lagi, 1 jam pinjam = 1 menit |
+| 1c. Server TIDAK AMAN | Demo race condition |
+| 1d. Server simulasi hari libur | Lab tutup, peminjaman ditolak |
+| 2. Dashboard Petugas | Laptop petugas |
+| 3. Komputer Lab | Isi IP server dan pilih lab di dialog |
+| 3a sampai 3d. Komputer Lab 1-4 (localhost) | Kalau semua di satu laptop |
+| 4. Uji Rebutan | Demo race condition (teks di terminal) |
+| 4b. Arena Rebutan (visual) | Demo race condition dengan kotak berwarna, di laptop petugas |
+
+## Skenario presentasi (3 laptop)
+
+Semua laptop tersambung ke **hotspot HP yang sama** (jangan WiFi kampus).
+
+| Laptop | Peran | Yang dijalankan |
+|---|---|---|
+| **Qiqi** | Server + petugas di ruang prodi | `1b. Server DEMO`, `2. Dashboard Petugas` |
+| **Majdi** | Komputer di lab | `3. Komputer Lab`, isi IP laptop Qiqi, pilih Lab 1 (boleh dibuka lagi untuk Lab 2-4) |
+| **Ayu** | Komputer di lab | `3. Komputer Lab`, isi IP laptop Qiqi, pilih Lab 2 (atau lab lain) |
+
+Persiapan:
+1. Hapus `peminjaman.csv`, `laporan.csv`, `blokir.csv`, dan `riwayat.csv` di laptop Qiqi supaya data bersih.
+2. Jalankan server di laptop Qiqi, catat IP yang tercetak (baris Wi-Fi).
+3. Laptop Qiqi menjalankan Dashboard Petugas dengan `localhost`, jadi otomatis terdaftar sebagai petugas
+   (`127.0.0.1` ada di `petugas_ip.txt`).
+4. Izinkan Windows Firewall (Private dan Public) di **ketiga** laptop saat diminta.
+
+Alur demo (sekitar 10 menit):
+1. **Pinjam biasa.** Di laptop Majdi (Lab 1), masuk dengan NIM dan nama, pinjam Proyektor Portable Lab 1.
+   Di laptop Ayu (Lab 2) dan dashboard petugas, stok dan aktivitas berubah sendiri (siaran UDP).
+2. **Pinjam lintas lab.** Di laptop Ayu (Lab 2), pinjam Kit IoT dari Lab 1. Statusnya
+   "Menunggu persetujuan". Di dashboard Qiqi muncul permintaan baru, klik **Setujui**.
+   Di laptop Ayu muncul notifikasi disetujui.
+3. **Batasan.** Coba pinjam barang ketiga (ditolak, maksimal 2). Coba pinjam komputer (tidak ada di daftar).
+4. **Kembalikan rusak.** Di laptop Majdi, klik Kembalikan, pilih "Ada kerusakan", tulis catatan.
+   Di dashboard, tab **Perlu Dicek**, klik **Rusak**. Mahasiswa otomatis diblokir.
+   Coba pinjam lagi dari laptop Majdi dengan NIM yang sama: ditolak karena diblokir.
+5. **Lapor kerusakan komputer.** Dari laptop Ayu: "PC nomor 12 tidak menyala". Muncul di tab
+   **Laporan Kerusakan**.
+6. **Bukti sinkronisasi.** Di laptop Qiqi jalankan **4b. Arena Rebutan**, pilih Pointer Presentasi,
+   klik **Mulai Rebutan**: 1 kotak hijau dari 30. Klik **Bersihkan Data Uji**. Stop server,
+   jalankan **1c. TIDAK AMAN**, ulangi: banyak kotak hijau untuk 1 pointer, stok minus.
+7. **Penutupan lab.** Klik **Proses Penutupan** di dashboard (atau tunggu jam tutup demo).
+   Barang yang belum kembali ditandai, peminjamnya diblokir, dan file `penutupan_<tanggal>.txt` dibuat.
+8. **Data aman.** Stop server, nyalakan lagi. Semua data kembali karena dibaca dari file.
 
 ## Kenapa TCP di sini dan UDP di sana?
 
-- **Pinjam dan kembalikan lewat TCP**: transaksi tidak boleh hilang.
-- **Stok dan kabar lewat UDP multicast**: satu paket sampai ke semua aplikasi sekaligus,
-  server tidak perlu tahu ada berapa aplikasi yang terbuka. Stok dikirim ulang tiap 2 detik,
+- **Transaksi lewat TCP**: pinjam dan kembali tidak boleh hilang di jalan.
+- **Status, stok, dan kabar lewat UDP multicast**: satu paket sampai ke semua komputer lab dan petugas
+  sekaligus, server tidak perlu tahu ada berapa komputer. Status dikirim ulang tiap 2 detik,
   jadi kalau satu paket hilang, paket berikutnya memperbaiki.
-- **Kenapa multicast, bukan broadcast?** Dengan multicast, beberapa aplikasi di laptop yang
-  sama bisa mendengarkan port yang sama. Broadcast biasa hanya bisa dibuka satu aplikasi
-  per port per laptop.
+- Multicast dipilih (bukan broadcast) supaya beberapa Aplikasi Lab di satu laptop tetap bisa menerima siaran.
 
-## Skenario demo (sekitar 8 menit)
+## Race condition yang dicegah
 
-**Persiapan:** hapus `peminjaman_aktif.csv` dan `riwayat_peminjaman.csv` supaya data bersih.
-Untuk demo pakai **1c. Server (demo cepat)** supaya keterlambatan muncul dalam 1 menit.
-
-1. **Nyalakan sistem.** Server, Petugas (di proyektor), dan 2 Mahasiswa. Tunjukkan terminal
-   server: hasil unduh inventaris dan cek hari libur (Modul 2), jumlah alat, alamat IP.
-2. **Pinjam.** Mahasiswa A meminjam proyektor. Tunjukkan stok di aplikasi Mahasiswa B dan
-   Petugas **ikut berubah sendiri** tanpa diklik (siaran UDP). Kabar muncul di dashboard.
-3. **Batasan.** Coba pinjam alat ketiga: ditolak (maksimal 2). Coba pinjam alat yang habis.
-4. **Bukti sinkronisasi.** Jalankan Uji Rebutan: 1 orang berhasil. Stop server, jalankan
-   **1b. TIDAK AMAN**, Uji Rebutan lagi: puluhan orang berhasil meminjam 1 unit.
-5. **Keterlambatan.** Setelah 1 menit, baris di dashboard Petugas berubah merah dan muncul
-   kabar TERLAMBAT. Klik "Tandai Dikembalikan".
-6. **Data aman.** Stop server dengan pinjaman masih aktif, nyalakan lagi. Pinjaman muncul
-   kembali karena dibaca dari `peminjaman_aktif.csv`.
-7. **Sifat UDP.** Matikan server. Aplikasi tidak error, hanya menampilkan
-   "Siaran UDP tidak terdeteksi".
-8. **Inventaris online (opsional).** Ubah jumlah alat di Google Sheets, nyalakan ulang server,
-   stok berubah.
-
-## Menyambungkan ke Google Sheets (Modul 2)
-
-1. Buat Google Sheets dengan kolom: `kode`, `nama`, `jumlah`, `maks_jam`. Contoh baris:
-   `PRJ | Proyektor Epson | 3 | 4`.
-2. **File > Share > Publish to web**, pilih sheet-nya, format **Comma-separated values (.csv)**,
-   klik Publish, lalu salin link-nya.
-3. Tempel link itu di baris kosong file `sumber_alat.txt` (di folder proyek), simpan.
-4. Nyalakan ulang server. Terminal akan menampilkan `Inventaris diperbarui dari internet`.
+```java
+if (b.tersedia() <= 0) return HABIS;   // 1. cek: masih ada?
+b.tambahDipinjam();                    // 2. aksi: ambil satu
+```
+Kalau dua mahasiswa menekan Pinjam untuk unit terakhir bersamaan, keduanya bisa lolos pengecekan
+sebelum stok dikurangi. Solusinya, seluruh langkah dibungkus `synchronized (this)` di `server/ManajerLab.pinjam()`.
+Semua method lain yang mengubah data juga `synchronized` dan tidak ada yang mengambil kunci kedua,
+jadi tidak mungkin deadlock.
 
 ## Pertanyaan yang mungkin ditanyakan dosen
 
-**Kenapa seluruh method `pinjam` dikunci, bukan hanya `alat.kurangi()`?**
-Karena yang berbahaya adalah jarak antara cek dan aksi. Kalau hanya `kurangi()` yang dikunci,
-dua thread tetap bisa lolos pengecekan bersamaan.
+**Kenapa petugas tidak pakai login?** Komputer petugas tetap di ruang prodi, jadi IP-nya tetap.
+Server mengecek IP pengirim (`socket.getInetAddress()`) dengan daftar di `petugas_ip.txt`.
+Komputer lab yang mencoba perintah petugas akan ditolak.
 
-**Kenapa server tidak mati kalau aplikasi mahasiswa ditutup paksa?**
-Server memakai `BufferedReader.readLine()` yang mengembalikan `null` saat koneksi putus,
-bukan `Scanner.nextLine()` yang melempar `NoSuchElementException`.
+**Bagaimana kalau mahasiswa bohong bilang barang sudah dikembalikan?** Statusnya hanya jadi
+"Dikembalikan, menunggu dicek". Petugas yang memastikan lewat CCTV atau saat mengunci lab.
+Kalau barangnya tidak ada, petugas menandai Hilang dan mahasiswa diblokir.
 
-**Kenapa paket UDP yang sama bisa datang dua kali?**
-Server mengirim lewat semua jaringan yang aktif (WiFi, LAN, hotspot) supaya pasti sampai.
-Setiap kabar punya id, aplikasi membuang id yang sama.
+**Kenapa mahasiswa keluar otomatis?** Komputer lab dipakai bergantian. Setelah 3 menit tanpa
+aktivitas, aplikasi kembali ke layar awal supaya orang berikutnya tidak memakai akun orang lain.
 
-**Kenapa panjang paket pakai `data.length`, bukan `pesan.length()`?**
-Panjang paket dihitung dalam byte. Karakter non-ASCII butuh lebih dari 1 byte di UTF-8.
+**Kalau server mati?** Semua data tersimpan di file CSV dan dibaca ulang saat server menyala.
+Aplikasi lab menampilkan "Siaran UDP tidak terdeteksi" tanpa error.
 
-**Kalau Google Sheets atau API libur tidak bisa diakses?**
-Timeout beberapa detik, lalu server memakai `alat.csv` lokal dan menganggap lab buka.
+## Menambah IP petugas
 
-## Pembagian tugas
-
-| Anggota | File | Modul |
-|---|---|---|
-| Ketua | `PinjamServer`, `HandlerKlien`, `ManajerPeminjaman`, `UjiRebutan` | 3, 4, 5 |
-| Anggota 2 | `Protokol`, `KlienTCP`, `MahasiswaApp`, `PetugasApp`, `Tema` (tampilan) | 3, 5 |
-| Anggota 3 | `Siaran`, `PenyimpananFile`, `SumberInventaris`, `CekHariLibur`, `Alat`, `Peminjaman` | 1, 2, 6 |
-
-## Tips presentasi dengan 3 laptop
-
-- Sambungkan semua laptop ke **hotspot HP**, jangan WiFi kampus.
-- Kalau Windows Firewall bertanya saat program pertama kali jalan, pilih **Allow** untuk
-  jaringan Private dan Public (di laptop server dan laptop client, karena client juga
-  menerima siaran UDP).
-- Di laptop client, ganti `localhost` di `.vscode/launch.json` dengan IP laptop server,
-  atau pakai "3. Mahasiswa (login manual)" dan isi IP di dialog.
-- Siapkan cadangan: semua program di satu laptop dengan `localhost`.
+Di laptop server, buka `petugas_ip.txt` dan tambahkan IP komputer petugas, satu IP per baris,
+lalu nyalakan ulang server. IP komputer bisa dilihat dengan perintah `ipconfig` (baris IPv4 Address).

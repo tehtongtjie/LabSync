@@ -1,0 +1,3 @@
+# Daftar IP komputer petugas (satu IP per baris). Pengganti login.
+# Tambahkan IP komputer di ruang prodi di bawah ini.
+127.0.0.1
