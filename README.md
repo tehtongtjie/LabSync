@@ -10,8 +10,9 @@ Lab 3 Sistem Informasi Enterprise, dan Lab 4 Komputer Dasar. Lab buka pukul 08.0
 dan petugas datang hanya untuk membuka dan mengunci ruangan.
 
 Masalahnya:
-1. Tidak ada yang mencatat siapa meminjam barang apa (proyektor portable, headphone, kit IoT,
-   colokan roll, bangku, spidol, dan lainnya).
+
+1. Tidak ada yang mencatat siapa meminjam barang apa (LCD proyektor, headphone, kabel HDMI).
+   LCD di setiap lab hanya ada satu, jadi sering jadi rebutan.
 2. Barang sering dibawa ke lab lain dan tidak jelas apakah benar dikembalikan, rusak, atau hilang.
 3. Petugas di prodi tidak tahu keadaan lab sebelum datang mengunci.
 
@@ -114,6 +115,7 @@ Semua laptop tersambung ke **hotspot HP yang sama** (jangan WiFi kampus).
 | **Ayu** | Komputer di lab | `3. Komputer Lab`, isi IP laptop Qiqi, pilih Lab 2 (atau lab lain) |
 
 Persiapan:
+
 1. Hapus `peminjaman.csv`, `laporan.csv`, `blokir.csv`, dan `riwayat.csv` di laptop Qiqi supaya data bersih.
 2. Jalankan server di laptop Qiqi, catat IP yang tercetak (baris Wi-Fi).
 3. Laptop Qiqi menjalankan Dashboard Petugas dengan `localhost`, jadi otomatis terdaftar sebagai petugas
@@ -121,20 +123,23 @@ Persiapan:
 4. Izinkan Windows Firewall (Private dan Public) di **ketiga** laptop saat diminta.
 
 Alur demo (sekitar 10 menit):
-1. **Pinjam biasa.** Di laptop Majdi (Lab 1), masuk dengan NIM dan nama, pinjam Proyektor Portable Lab 1.
+
+1. **Pinjam biasa.** Di laptop Majdi (Lab 1), masuk dengan NIM dan nama, pinjam Headphone Lab 1.
    Di laptop Ayu (Lab 2) dan dashboard petugas, stok dan aktivitas berubah sendiri (siaran UDP).
-2. **Pinjam lintas lab.** Di laptop Ayu (Lab 2), pinjam Kit IoT dari Lab 1. Statusnya
+2. **Pinjam lintas lab.** Di laptop Ayu (Lab 2), pinjam Kabel HDMI dari Lab 1. Statusnya
    "Menunggu persetujuan". Di dashboard Qiqi muncul permintaan baru, klik **Setujui**.
    Di laptop Ayu muncul notifikasi disetujui.
-3. **Batasan.** Coba pinjam barang ketiga (ditolak, maksimal 2). Coba pinjam komputer (tidak ada di daftar).
+3. **Batasan.** Di laptop Majdi, pinjam Kabel HDMI Lab 1 sebagai barang kedua, lalu coba LCD Proyektor
+   sebagai barang ketiga (ditolak, maksimal 2). Komputer tidak muncul di daftar karena tidak boleh dibawa.
+   LCD Lab 1 jangan dipinjam di alur ini karena dipakai untuk demo rebutan.
 4. **Kembalikan rusak.** Di laptop Majdi, klik Kembalikan, pilih "Ada kerusakan", tulis catatan.
    Di dashboard, tab **Perlu Dicek**, klik **Rusak**. Mahasiswa otomatis diblokir.
    Coba pinjam lagi dari laptop Majdi dengan NIM yang sama: ditolak karena diblokir.
 5. **Lapor kerusakan komputer.** Dari laptop Ayu: "PC nomor 12 tidak menyala". Muncul di tab
    **Laporan Kerusakan**.
-6. **Bukti sinkronisasi.** Di laptop Qiqi jalankan **4b. Arena Rebutan**, pilih Pointer Presentasi,
+6. **Bukti sinkronisasi.** Di laptop Qiqi jalankan **4b. Arena Rebutan**, pilih LCD Proyektor Lab 1,
    klik **Mulai Rebutan**: 1 kotak hijau dari 30. Klik **Bersihkan Data Uji**. Stop server,
-   jalankan **1c. TIDAK AMAN**, ulangi: banyak kotak hijau untuk 1 pointer, stok minus.
+   jalankan **1c. TIDAK AMAN**, ulangi: banyak kotak hijau untuk 1 LCD, stok minus.
 7. **Penutupan lab.** Klik **Proses Penutupan** di dashboard (atau tunggu jam tutup demo).
    Barang yang belum kembali ditandai, peminjamnya diblokir, dan file `penutupan_<tanggal>.txt` dibuat.
 8. **Data aman.** Stop server, nyalakan lagi. Semua data kembali karena dibaca dari file.
@@ -153,6 +158,7 @@ Alur demo (sekitar 10 menit):
 if (b.tersedia() <= 0) return HABIS;   // 1. cek: masih ada?
 b.tambahDipinjam();                    // 2. aksi: ambil satu
 ```
+
 Kalau dua mahasiswa menekan Pinjam untuk unit terakhir bersamaan, keduanya bisa lolos pengecekan
 sebelum stok dikurangi. Solusinya, seluruh langkah dibungkus `synchronized (this)` di `server/ManajerLab.pinjam()`.
 Semua method lain yang mengubah data juga `synchronized` dan tidak ada yang mengambil kunci kedua,
