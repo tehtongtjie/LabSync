@@ -102,14 +102,14 @@
         },
         {
             "type": "java",
-            "name": "4. Uji Rebutan (30 mahasiswa, pointer Lab 1)",
+            "name": "4. Uji Rebutan (30 mahasiswa, LCD Lab 1)",
             "request": "launch",
             "mainClass": "labsync.demo.UjiRebutan",
             "cwd": "${workspaceFolder}",
             "args": [
                 "localhost",
                 "30",
-                "L1-PTR"
+                "L1-LCD"
             ]
         },
         {

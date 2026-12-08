@@ -1,4 +1,4 @@
-LAPORAN PENUTUPAN LAB - 2026-12-08 15:48:39
+LAPORAN PENUTUPAN LAB - 2026-12-08 16:11:26
 Untuk petugas yang mengunci lab. Cocokkan dengan kondisi fisik di ruangan.
 
 === Lab 1 Sistem Cerdas dan Aplikasi ===

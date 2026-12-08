@@ -39,12 +39,14 @@ import java.util.concurrent.TimeUnit;
 /**
  * Versi VISUAL dari Uji Rebutan (demo MODUL 4), dijalankan di laptop petugas.
  *
- * Banyak mahasiswa palsu menekan "Pinjam" untuk barang yang sama di detik yang PERSIS sama.
+ * Banyak mahasiswa palsu menekan "Pinjam" untuk barang yang sama di detik yang
+ * PERSIS sama.
  * Setiap kotak = satu mahasiswa (satu thread):
- *   abu-abu = siap, kuning = mengirim, hijau = BERHASIL, merah = HABIS
+ * abu-abu = siap, kuning = mengirim, hijau = BERHASIL, merah = HABIS
  *
- *  - Server normal       -> kotak hijau tidak pernah lebih banyak dari stok.
- *  - Server tidak-aman   -> banyak kotak hijau untuk 1 unit barang, stok jadi minus.
+ * - Server normal -> kotak hijau tidak pernah lebih banyak dari stok.
+ * - Server tidak-aman -> banyak kotak hijau untuk 1 unit barang, stok jadi
+ * minus.
  *
  * Argumen opsional: [IP server]
  */
@@ -57,9 +59,12 @@ public class ArenaRebutan extends JFrame {
     private final JSpinner jumlah = new JSpinner(new SpinnerNumberModel(30, 2, 60, 1));
     private final JPanel arena = new JPanel(new GridLayout(0, 10, 10, 10));
     private final List<Kotak> kotak = new ArrayList<>();
-    private final KartuAngka angkaSebelum = new KartuAngka("Stok sebelum", "unit tersedia di server", Ikon.Jenis.KOTAK, Tema.INFO);
-    private final KartuAngka angkaBerhasil = new KartuAngka("Berhasil meminjam", "mahasiswa dapat barang", Ikon.Jenis.PENGGUNA, Tema.SUKSES);
-    private final KartuAngka angkaSesudah = new KartuAngka("Stok sesudah", "tidak boleh minus", Ikon.Jenis.KOTAK, Tema.UTAMA);
+    private final KartuAngka angkaSebelum = new KartuAngka("Stok sebelum", "unit tersedia di server", Ikon.Jenis.KOTAK,
+            Tema.INFO);
+    private final KartuAngka angkaBerhasil = new KartuAngka("Berhasil meminjam", "mahasiswa dapat barang",
+            Ikon.Jenis.PENGGUNA, Tema.SUKSES);
+    private final KartuAngka angkaSesudah = new KartuAngka("Stok sesudah", "tidak boleh minus", Ikon.Jenis.KOTAK,
+            Tema.UTAMA);
     private final JLabel teksHasil = Tema.label("Pilih barang, lalu klik Mulai Rebutan.", Font.BOLD, 15, Tema.TEKS_2);
     private final Kartu panelHasil = new Kartu(new BorderLayout(), 16);
     private final Tombol tombolMulai = new Tombol("Mulai Rebutan", Tombol.Gaya.PRIMER, Ikon.Jenis.PETIR);
@@ -122,7 +127,8 @@ public class ArenaRebutan extends JFrame {
         angka.add(angkaSebelum);
         angka.add(angkaBerhasil);
         angka.add(angkaSesudah);
-        for (KartuAngka k : new KartuAngka[]{angkaSebelum, angkaBerhasil, angkaSesudah}) k.atur("-");
+        for (KartuAngka k : new KartuAngka[] { angkaSebelum, angkaBerhasil, angkaSesudah })
+            k.atur("-");
 
         // ----- arena -----
         arena.setOpaque(false);
@@ -171,14 +177,23 @@ public class ArenaRebutan extends JFrame {
                 g2.fillRoundRect(x, y + 1, 12, 12, 4, 4);
                 g2.dispose();
             }
-            public int getIconWidth() { return 12; }
-            public int getIconHeight() { return 14; }
+
+            public int getIconWidth() {
+                return 12;
+            }
+
+            public int getIconHeight() {
+                return 14;
+            }
         });
         l.setIconTextGap(7);
         return l;
     }
 
-    /** Kalimat hasil di bawah layar. Tetap tampil (tidak hilang sendiri) supaya bisa dijelaskan. */
+    /**
+     * Kalimat hasil di bawah layar. Tetap tampil (tidak hilang sendiri) supaya bisa
+     * dijelaskan.
+     */
     private void tampilHasil(String teks, Color warna, Ikon.Jenis ikon) {
         teksHasil.setText(teks);
         teksHasil.setForeground(warna.darker());
@@ -189,7 +204,7 @@ public class ArenaRebutan extends JFrame {
     /** Satu kotak = satu mahasiswa palsu. */
     private static class Kotak extends JComponent {
         final String nim;
-        Color warna = null;   // null = siap
+        Color warna = null; // null = siap
         String teks = "Siap";
 
         Kotak(String nim) {
@@ -249,7 +264,8 @@ public class ArenaRebutan extends JFrame {
         new Thread(() -> {
             String daftar = klien.kirim("DAFTAR");
             SwingUtilities.invokeLater(() -> {
-                String terpilih = pilihBarang.getSelectedIndex() >= 0 ? idBarang.get(pilihBarang.getSelectedIndex()) : "L1-PTR";
+                String terpilih = pilihBarang.getSelectedIndex() >= 0 ? idBarang.get(pilihBarang.getSelectedIndex())
+                        : "L1-LCD";
                 pilihBarang.removeAllItems();
                 idBarang.clear();
                 String[] p = Protokol.pecah(daftar);
@@ -259,10 +275,13 @@ public class ArenaRebutan extends JFrame {
                 }
                 for (int i = 1; i < p.length; i++) {
                     String[] k = p[i].split(",");
-                    if (!k[6].equals("PINJAM")) continue;
+                    if (!k[6].equals("PINJAM"))
+                        continue;
                     idBarang.add(k[0]);
-                    pilihBarang.addItem(k[3] + " · " + Protokol.namaLab(k[1]).substring(0, 5) + "  (stok " + k[5] + ")");
-                    if (k[0].equals(terpilih)) pilihBarang.setSelectedIndex(idBarang.size() - 1);
+                    pilihBarang
+                            .addItem(k[3] + " · " + Protokol.namaLab(k[1]).substring(0, 5) + "  (stok " + k[5] + ")");
+                    if (k[0].equals(terpilih))
+                        pilihBarang.setSelectedIndex(idBarang.size() - 1);
                 }
             });
         }).start();
@@ -289,7 +308,8 @@ public class ArenaRebutan extends JFrame {
             SwingUtilities.invokeLater(() -> angkaSebelum.atur(String.valueOf(stokAwal)));
             if (stokAwal <= 0) {
                 SwingUtilities.invokeLater(() -> {
-                    tampilHasil("Stok barang ini 0. Pilih barang lain atau klik Bersihkan Data Uji.", Tema.PERINGATAN, Ikon.Jenis.PERINGATAN);
+                    tampilHasil("Stok barang ini 0. Pilih barang lain atau klik Bersihkan Data Uji.", Tema.PERINGATAN,
+                            Ikon.Jenis.PERINGATAN);
                     tombolMulai.setEnabled(true);
                     tombolBersih.setEnabled(true);
                 });
@@ -302,27 +322,32 @@ public class ArenaRebutan extends JFrame {
             for (Kotak k : kotak) {
                 pool.submit(() -> {
                     KlienTCP kl = new KlienTCP(host);
-                    kl.kirim("STATUS");   // buka koneksi dulu
+                    kl.kirim("STATUS"); // buka koneksi dulu
                     SwingUtilities.invokeLater(() -> k.atur(Tema.PERINGATAN, "Mengirim..."));
                     try {
                         aba.await();
                     } catch (InterruptedException e) {
                         return;
                     }
-                    String[] p = Protokol.pecah(kl.kirim(Protokol.gabung("PINJAM", k.nim, "Mahasiswa " + k.nim, lab, barangId)));
+                    String[] p = Protokol
+                            .pecah(kl.kirim(Protokol.gabung("PINJAM", k.nim, "Mahasiswa " + k.nim, lab, barangId)));
                     kl.tutup();
-                    if (p[0].equals("OK")) berhasil.add(new String[]{p[1], k.nim});
+                    if (p[0].equals("OK"))
+                        berhasil.add(new String[] { p[1], k.nim });
                     SwingUtilities.invokeLater(() -> {
-                        if (p[0].equals("OK")) k.atur(Tema.SUKSES, "BERHASIL");
-                        else if (p[0].equals("HABIS")) k.atur(Tema.BAHAYA, "HABIS");
-                        else k.atur(Tema.PUDAR, "Ditolak");
+                        if (p[0].equals("OK"))
+                            k.atur(Tema.SUKSES, "BERHASIL");
+                        else if (p[0].equals("HABIS"))
+                            k.atur(Tema.BAHAYA, "HABIS");
+                        else
+                            k.atur(Tema.PUDAR, "Ditolak");
                         angkaBerhasil.atur(String.valueOf(berhasil.size()));
                     });
                 });
             }
             try {
-                Thread.sleep(1200);   // beri waktu semua thread siap
-                aba.countDown();      // "3, 2, 1, PINJAM!"
+                Thread.sleep(1200); // beri waktu semua thread siap
+                aba.countDown(); // "3, 2, 1, PINJAM!"
                 pool.shutdown();
                 pool.awaitTermination(20, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -333,7 +358,8 @@ public class ArenaRebutan extends JFrame {
             int jumlahBerhasil = berhasil.size();
             SwingUtilities.invokeLater(() -> {
                 angkaSesudah.atur(String.valueOf(stokAkhir), stokAkhir < 0 ? Tema.BAHAYA : Tema.TEKS);
-                angkaBerhasil.atur(String.valueOf(jumlahBerhasil), jumlahBerhasil > stokAwal ? Tema.BAHAYA : Tema.SUKSES);
+                angkaBerhasil.atur(String.valueOf(jumlahBerhasil),
+                        jumlahBerhasil > stokAwal ? Tema.BAHAYA : Tema.SUKSES);
                 if (jumlahBerhasil <= stokAwal) {
                     tampilHasil("AMAN: " + jumlahBerhasil + " dari " + n + " mahasiswa berhasil, sesuai stok "
                             + stokAwal + " unit. synchronized bekerja.", Tema.SUKSES, Ikon.Jenis.SETUJU);
@@ -348,7 +374,10 @@ public class ArenaRebutan extends JFrame {
         }, "Arena").start();
     }
 
-    /** Mengembalikan semua pinjaman hasil uji supaya stok normal lagi (butuh IP petugas). */
+    /**
+     * Mengembalikan semua pinjaman hasil uji supaya stok normal lagi (butuh IP
+     * petugas).
+     */
     private void bersihkan() {
         tombolBersih.setEnabled(false);
         new Thread(() -> {
@@ -367,7 +396,8 @@ public class ArenaRebutan extends JFrame {
                 boolean ok = hasilAkhir.startsWith("OK");
                 tampilHasil(ok ? "Data uji dibersihkan, stok kembali normal." : Protokol.pecah(hasilAkhir)[1],
                         ok ? Tema.SUKSES : Tema.BAHAYA, ok ? Ikon.Jenis.SETUJU : Ikon.Jenis.PERINGATAN);
-                for (Kotak k : kotak) k.atur(null, "Siap");
+                for (Kotak k : kotak)
+                    k.atur(null, "Siap");
                 angkaBerhasil.atur("-", Tema.TEKS);
                 angkaSesudah.atur("-", Tema.TEKS);
                 angkaSebelum.atur("-");
@@ -379,7 +409,8 @@ public class ArenaRebutan extends JFrame {
     private static int stok(String daftar, String barangId) {
         for (String bagian : Protokol.pecah(daftar)) {
             String[] k = bagian.split(",");
-            if (k[0].equals(barangId) && k.length >= 6) return Integer.parseInt(k[5]);
+            if (k[0].equals(barangId) && k.length >= 6)
+                return Integer.parseInt(k[5]);
         }
         return 0;
     }

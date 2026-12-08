@@ -12,21 +12,25 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Alat DEMO MODUL 4: banyak mahasiswa palsu di komputer lab yang sama berebut barang
+ * Alat DEMO MODUL 4: banyak mahasiswa palsu di komputer lab yang sama berebut
+ * barang
  * yang stoknya tinggal 1, semuanya menekan "Pinjam" di detik yang PERSIS sama.
  *
- *  - Server normal        -> yang berhasil tidak pernah melebihi stok.
- *  - Server "tidak-aman"  -> banyak yang berhasil meminjam 1 unit yang sama (stok minus).
+ * - Server normal -> yang berhasil tidak pernah melebihi stok.
+ * - Server "tidak-aman" -> banyak yang berhasil meminjam 1 unit yang sama (stok
+ * minus).
  *
- * Setelah uji, semua pinjaman uji dikembalikan dan diverifikasi otomatis supaya data bersih lagi.
- * Argumen opsional: [IP server] [jumlah mahasiswa] [id barang], misalnya: localhost 30 L1-PTR
+ * Setelah uji, semua pinjaman uji dikembalikan dan diverifikasi otomatis supaya
+ * data bersih lagi.
+ * Argumen opsional: [IP server] [jumlah mahasiswa] [id barang], misalnya:
+ * localhost 30 L1-LCD
  */
 public class UjiRebutan {
 
     public static void main(String[] args) throws InterruptedException {
         String host = args.length > 0 ? args[0] : "localhost";
         int jumlah = args.length > 1 ? Integer.parseInt(args[1]) : 30;
-        String barangId = args.length > 2 ? args[2] : "L1-PTR";
+        String barangId = args.length > 2 ? args[2] : "L1-LCD";
         String lab = barangId.substring(0, 2);
 
         KlienTCP cek = new KlienTCP(host);
@@ -44,15 +48,18 @@ public class UjiRebutan {
             String nim = String.format("UJI%03d", i);
             pool.submit(() -> {
                 KlienTCP klien = new KlienTCP(host);
-                klien.kirim("STATUS");   // buka koneksi dulu sebelum aba-aba
+                klien.kirim("STATUS"); // buka koneksi dulu sebelum aba-aba
                 try {
                     aba.await();
                 } catch (InterruptedException e) {
                     return;
                 }
-                String[] p = Protokol.pecah(klien.kirim(Protokol.gabung("PINJAM", nim, "Mahasiswa " + nim, lab, barangId)));
-                if (p[0].equals("OK")) berhasil.add(p[1] + "," + nim);
-                else if (p[0].equals("DITOLAK") && berhasil.isEmpty() && nim.equals("UJI001")) System.out.println("Info: " + p[1]);
+                String[] p = Protokol
+                        .pecah(klien.kirim(Protokol.gabung("PINJAM", nim, "Mahasiswa " + nim, lab, barangId)));
+                if (p[0].equals("OK"))
+                    berhasil.add(p[1] + "," + nim);
+                else if (p[0].equals("DITOLAK") && berhasil.isEmpty() && nim.equals("UJI001"))
+                    System.out.println("Info: " + p[1]);
                 klien.tutup();
             });
         }
@@ -67,21 +74,24 @@ public class UjiRebutan {
         System.out.println("Stok setelah uji  : " + stok(cek.kirim("DAFTAR"), barangId));
         System.out.println(berhasil.size() <= stokAwal
                 ? "AMAN, yang berhasil tidak melebihi stok (" + stokAwal + " unit)."
-                : "TERJADI RACE CONDITION! " + berhasil.size() + " orang berhasil, padahal stok cuma " + stokAwal + " unit.");
+                : "TERJADI RACE CONDITION! " + berhasil.size() + " orang berhasil, padahal stok cuma " + stokAwal
+                        + " unit.");
 
         for (String b : berhasil) {
             String[] k = b.split(",");
             cek.kirim(Protokol.gabung("KEMBALI", k[0], k[1], "BAIK", "uji otomatis"));
             cek.kirim(Protokol.gabung("VERIFIKASI", k[0], "BAIK"));
         }
-        System.out.println("(Pinjaman hasil uji sudah dibersihkan. Stok sekarang: " + stok(cek.kirim("DAFTAR"), barangId) + ")");
+        System.out.println(
+                "(Pinjaman hasil uji sudah dibersihkan. Stok sekarang: " + stok(cek.kirim("DAFTAR"), barangId) + ")");
         cek.tutup();
     }
 
     private static int stok(String daftar, String barangId) {
         for (String bagian : Protokol.pecah(daftar)) {
             String[] k = bagian.split(",");
-            if (k[0].equals(barangId) && k.length >= 6) return Integer.parseInt(k[5]);
+            if (k[0].equals(barangId) && k.length >= 6)
+                return Integer.parseInt(k[5]);
         }
         return 0;
     }

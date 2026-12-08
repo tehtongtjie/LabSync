@@ -1,49 +1,26 @@
 # lab,kode,nama,jumlah,kategori(PINJAM/TETAP),maks_jam
+# Barang yang memang ada di lab prodi. Sesuaikan jumlahnya dengan hitungan di lab.
 L1,PC,Komputer,30,TETAP,0
 L1,KB,Keyboard,30,TETAP,0
 L1,MS,Mouse,30,TETAP,0
-L1,PRJ,Proyektor Portable,2,PINJAM,4
-L1,HDP,Headphone,8,PINJAM,3
-L1,IOT,Kit IoT (Arduino/ESP32),2,PINJAM,4
-L1,SNS,Paket Sensor,2,PINJAM,4
-L1,CKR,Colokan Roll,4,PINJAM,8
-L1,HDMI,Kabel HDMI,3,PINJAM,4
-L1,BKU,Bangku Tambahan,10,PINJAM,8
-L1,SPD,Spidol Whiteboard,6,PINJAM,8
-L1,PTR,Pointer Presentasi,1,PINJAM,3
+L1,LCD,LCD Proyektor,1,PINJAM,4
+L1,HDP,Headphone,10,PINJAM,3
+L1,HDMI,Kabel HDMI,2,PINJAM,4
 L2,PC,Komputer,25,TETAP,0
 L2,KB,Keyboard,25,TETAP,0
 L2,MS,Mouse,25,TETAP,0
-L2,PRJ,Proyektor Portable,2,PINJAM,4
-L2,HDP,Headphone,8,PINJAM,3
-L2,IOT,Kit IoT (Arduino/ESP32),10,PINJAM,4
-L2,SNS,Paket Sensor,8,PINJAM,4
-L2,CKR,Colokan Roll,4,PINJAM,8
-L2,HDMI,Kabel HDMI,3,PINJAM,4
-L2,BKU,Bangku Tambahan,10,PINJAM,8
-L2,SPD,Spidol Whiteboard,6,PINJAM,8
-L2,PTR,Pointer Presentasi,1,PINJAM,3
+L2,LCD,LCD Proyektor,1,PINJAM,4
+L2,HDP,Headphone,10,PINJAM,3
+L2,HDMI,Kabel HDMI,2,PINJAM,4
 L3,PC,Komputer,30,TETAP,0
 L3,KB,Keyboard,30,TETAP,0
 L3,MS,Mouse,30,TETAP,0
-L3,PRJ,Proyektor Portable,2,PINJAM,4
-L3,HDP,Headphone,8,PINJAM,3
-L3,IOT,Kit IoT (Arduino/ESP32),2,PINJAM,4
-L3,SNS,Paket Sensor,2,PINJAM,4
-L3,CKR,Colokan Roll,4,PINJAM,8
-L3,HDMI,Kabel HDMI,3,PINJAM,4
-L3,BKU,Bangku Tambahan,10,PINJAM,8
-L3,SPD,Spidol Whiteboard,6,PINJAM,8
-L3,PTR,Pointer Presentasi,1,PINJAM,3
+L3,LCD,LCD Proyektor,1,PINJAM,4
+L3,HDP,Headphone,10,PINJAM,3
+L3,HDMI,Kabel HDMI,2,PINJAM,4
 L4,PC,Komputer,40,TETAP,0
 L4,KB,Keyboard,40,TETAP,0
 L4,MS,Mouse,40,TETAP,0
-L4,PRJ,Proyektor Portable,1,PINJAM,4
+L4,LCD,LCD Proyektor,1,PINJAM,4
 L4,HDP,Headphone,15,PINJAM,3
-L4,IOT,Kit IoT (Arduino/ESP32),2,PINJAM,4
-L4,SNS,Paket Sensor,2,PINJAM,4
-L4,CKR,Colokan Roll,4,PINJAM,8
-L4,HDMI,Kabel HDMI,3,PINJAM,4
-L4,BKU,Bangku Tambahan,10,PINJAM,8
-L4,SPD,Spidol Whiteboard,6,PINJAM,8
-L4,PTR,Pointer Presentasi,1,PINJAM,3
+L4,HDMI,Kabel HDMI,2,PINJAM,4
