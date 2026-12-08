@@ -34,7 +34,7 @@ public class ManajerLab {
     private final boolean modeAman;
     private final Penyimpanan file;
     private final JamOperasional jam;
-    private final String alasanTutup;   // null = tidak libur
+    private volatile String alasanTutup;   // null = buka. Diisi kalau hari libur atau sudah ditutup petugas
 
     private final Map<String, Barang> barang;
     private final Map<String, Peminjaman> pinjaman = Collections.synchronizedMap(new LinkedHashMap<>());
@@ -282,6 +282,7 @@ public class ManajerLab {
      * @return nama file laporan penutupan
      */
     public synchronized String prosesPenutupan() {
+        if (alasanTutup == null) alasanTutup = "Ditutup petugas";   // setelah ini PINJAM ditolak
         int tidakKembali = 0;
         for (Peminjaman p : salinanPinjaman()) {
             if (p.getStatus().equals("MENUNGGU")) {

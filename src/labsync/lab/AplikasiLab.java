@@ -333,6 +333,8 @@ public class AplikasiLab extends JFrame {
         gridBarang.removeAll();
         String labBarang = labTerpilih();
         boolean lintas = !labBarang.equals(lab);
+        String[] st = Protokol.pecah(statusLab);
+        boolean labBuka = st[1].equals("1");
         infoLab.setText(lintas ? "Barang dari lab lain perlu persetujuan petugas di prodi" : "Barang di lab ini langsung bisa dipinjam");
         infoLab.setIcon(new Ikon(lintas ? Ikon.Jenis.PERINGATAN : Ikon.Jenis.SETUJU, 16, lintas ? Tema.PERINGATAN : Tema.SUKSES));
         infoLab.setIconTextGap(8);
@@ -352,9 +354,9 @@ public class AplikasiLab extends JFrame {
 
             BatangStok batang = new BatangStok();
             batang.atur(ada, total);
-            Tombol pinjam = new Tombol(ada <= 0 ? "Habis" : lintas ? "Minta Pinjam" : "Pinjam",
+            Tombol pinjam = new Tombol(!labBuka ? "Lab tutup" : ada <= 0 ? "Habis" : lintas ? "Minta Pinjam" : "Pinjam",
                     lintas ? Tombol.Gaya.SEKUNDER : Tombol.Gaya.PRIMER);
-            pinjam.setEnabled(ada > 0);
+            pinjam.setEnabled(labBuka && ada > 0);
             pinjam.addActionListener(e -> pinjam(k[0], k[3]));
             JPanel bawah = new JPanel(new BorderLayout(0, 14));
             bawah.setOpaque(false);
@@ -480,6 +482,7 @@ public class AplikasiLab extends JFrame {
             SwingUtilities.invokeLater(() -> {
                 isiBarang(daftar);
                 if (status.startsWith("STATUS")) statusLab = status;
+                if (nim != null) gambarBarang();
                 if (aktif.startsWith("DATA")) gambarDipinjamLab(aktif);
                 if (saya != null && nim != null) isiPinjamanSaya(saya);
             });
@@ -639,7 +642,9 @@ public class AplikasiLab extends JFrame {
             String[] p = Protokol.pecah(pesan);
             switch (p[0]) {
                 case "STATUS":
+                    boolean bukaBerubah = !Protokol.pecah(statusLab)[1].equals(p[1]);
                     statusLab = pesan;
+                    if (bukaBerubah && nim != null) gambarBarang();   // tombol Pinjam ikut terkunci saat lab tutup
                     break;
                 case "STOK":
                     boolean berubah = false;
