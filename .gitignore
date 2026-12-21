@@ -1,0 +1,7 @@
+bin/
+.github/
+peminjaman.csv
+laporan.csv
+blokir.csv
+riwayat.csv
+penutupan_*.txt

@@ -16,38 +16,50 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
-/**
- * MODUL 4 (Sinkronisasi): "otak" LabSync yang dipakai bersama oleh semua thread
- * (thread web untuk setiap HP mahasiswa, thread TCP untuk petugas, dan thread
- * penjadwal).
- *
- * Race condition utama ada di peminjaman: CEK lalu AKSI.
- * if (barang.tersedia() <= 0) return HABIS; // 1. cek
- * barang.tambahDipinjam(); // 2. aksi
- * Tanpa kunci, dua mahasiswa bisa sama-sama lolos pengecekan untuk unit
- * terakhir.
- * Solusinya, seluruh langkah dibungkus synchronized (this).
- *
- * Semua method yang mengubah data juga synchronized, dan tidak ada method yang
- * mengambil kunci lain di dalamnya, jadi tidak mungkin deadlock.
- */
+// modul 4 (sinkronisasi), kelas ini menyimpan seluruh data dan aturan peminjaman LabSync
+// hanya ada satu objek ManajerLab di server, dan objek itu dipakai bersama oleh semua thread,
+// yaitu thread HandlerKlien (satu per aplikasi yang tersambung) dan thread penjadwal
+//
+// bagian yang rawan race condition ada di peminjaman, karena polanya cek dulu baru ubah:
+//   if (b.tersedia() <= 0) return HABIS;   // langkah 1, cek stok
+//   b.tambahDipinjam();                    // langkah 2, kurangi stok
+// kalau dua thread masuk hampir bersamaan, keduanya bisa lolos langkah 1 sebelum salah satu
+// sempat menjalankan langkah 2, akibatnya satu unit terakhir dipinjam dua orang
+// karena itu kedua langkah dibungkus synchronized (this) supaya hanya satu thread yang bisa masuk
+//
+// method lain yang mengubah data juga synchronized pada objek yang sama
+// di dalamnya kadang ada kunci kedua, yaitu kunci map pinjaman saat menyalin isinya (salinanPinjaman),
+// tetapi urutannya selalu sama: kunci this dulu, baru kunci pinjaman
+// tidak ada kode yang memegang kunci pinjaman lalu meminta kunci this, jadi deadlock tidak mungkin terjadi
 public class ManajerLab {
 
+    // false kalau server dijalankan dengan argumen tidak-aman (khusus demo race
+    // condition)
     private final boolean modeAman;
     private final Penyimpanan file;
     private final JamOperasional jam;
-    private volatile String alasanTutup; // null = buka. Diisi kalau hari libur atau sudah ditutup petugas
+    // null berarti lab buka, terisi saat hari libur atau ditutup petugas
+    // volatile supaya perubahan dari satu thread langsung terlihat oleh thread lain
+    private volatile String alasanTutup;
 
-    /**
-     * Kode unik setiap kali server dinyalakan, dipakai aplikasi untuk mengenali
-     * siaran UDP dari server ini.
-     */
+    // kode acak yang dibuat setiap server dinyalakan
+    // dipakai aplikasi untuk mengenali siaran UDP dari server ini, bukan dari
+    // server LabSync lain di WiFi yang sama
     private final String sesi = Long.toString(System.nanoTime() ^ System.currentTimeMillis(), 36).replace("-", "");
 
+    // semua data disimpan di map dengan id sebagai kunci, LinkedHashMap dipakai
+    // supaya urutannya tetap
     private final Map<String, Barang> barang;
+    // map pinjaman dibungkus synchronizedMap karena juga dibaca dari luar method
+    // synchronized, misalnya oleh penjadwal
     private final Map<String, Peminjaman> pinjaman = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, Laporan> laporan = new LinkedHashMap<>();
+    // isi map blokir: nim sebagai kunci, nilainya alasan dan waktu blokir yang
+    // dipisah koma
     private final Map<String, String> blokir;
+    // penghitung untuk membuat id baru seperti PJ-0001 dan LP-001
+    // AtomicInteger dipakai supaya penambahan angkanya tetap aman walaupun
+    // dipanggil dari banyak thread
     private final AtomicInteger nomorPinjam = new AtomicInteger(0);
     private final AtomicInteger nomorLaporan = new AtomicInteger(0);
 
@@ -59,14 +71,20 @@ public class ManajerLab {
         this.barang = file.bacaInventaris();
         this.blokir = file.bacaBlokir();
 
-        // Pulihkan data dari file supaya tidak hilang walaupun server sempat mati
+        // data peminjaman dibaca ulang dari file, jadi tetap ada walaupun server sempat
+        // mati
         for (Peminjaman p : file.bacaPeminjaman()) {
             pinjaman.put(p.getId(), p);
+            // penghitung id dilanjutkan dari id terbesar yang ada di file supaya tidak ada
+            // id kembar
             nomorPinjam.set(Math.max(nomorPinjam.get(), angka(p.getId())));
+            // stok barang dihitung ulang dari pinjaman yang masih aktif
             Barang b = barang.get(p.getBarangId());
             if (b != null && p.masihAktif())
                 b.tambahDipinjam();
         }
+        // laporan juga dipulihkan, unit yang laporannya belum selesai dianggap tidak
+        // bisa dipakai
         for (Laporan l : file.bacaLaporan()) {
             laporan.put(l.getId(), l);
             nomorLaporan.set(Math.max(nomorLaporan.get(), angka(l.getId())));
@@ -76,6 +94,7 @@ public class ManajerLab {
         }
     }
 
+    // mengambil angka dari id, misalnya PJ-0012 menjadi 12
     private static int angka(String id) {
         return Integer.parseInt(id.substring(id.indexOf('-') + 1));
     }
@@ -100,29 +119,41 @@ public class ManajerLab {
         return daftarPinjaman(Peminjaman::masihAktif).size();
     }
 
+    // nama barang berdasarkan id, kalau id tidak ditemukan yang dikembalikan id itu
+    // sendiri
     public String namaBarang(String barangId) {
         Barang b = barang.get(barangId);
         return b == null ? barangId : b.getNama();
     }
 
     // =====================================================================
-    // MAHASISWA
+    // aksi mahasiswa
     // =====================================================================
 
-    /** @return OK|id|status|batas, HABIS|barangId, atau DITOLAK|alasan */
+    // mahasiswa meminjam barang
+    // balasannya OK|id|status|batas kalau berhasil, HABIS|barangId kalau stok
+    // habis, atau DITOLAK|alasan
     public String pinjam(String nim, String nama, String lokasi, String barangId) {
         if (modeAman) {
+            // mode normal, seluruh proses pinjam dikunci supaya hanya satu thread yang bisa
+            // masuk
             synchronized (this) {
                 return pinjamInti(nim, nama, lokasi, barangId);
             }
         }
-        return pinjamInti(nim, nama, lokasi, barangId); // tanpa kunci, khusus demo race condition
+        // mode tidak-aman, tanpa kunci, hanya untuk demo race condition
+        return pinjamInti(nim, nama, lokasi, barangId);
     }
 
+    // isi proses pinjam, dipisah dari pinjam() supaya bisa dijalankan dengan atau
+    // tanpa kunci
     private String pinjamInti(String nim, String nama, String lokasi, String barangId) {
+        // pengecekan aturan satu per satu, kalau ada yang tidak terpenuhi langsung
+        // ditolak
         Barang b = barang.get(barangId);
         if (b == null)
             return Protokol.gabung("DITOLAK", "Barang tidak ditemukan");
+        // komputer, keyboard, dan mouse tidak boleh dipinjam
         if (!b.bisaDipinjam())
             return Protokol.gabung("DITOLAK", b.getNama() + " tidak boleh dibawa keluar dari lab");
         if (alasanTutup != null)
@@ -133,6 +164,7 @@ public class ManajerLab {
             return Protokol.gabung("DITOLAK", "Lokasi lab tidak valid");
         String alasanBlokir = blokir.get(nim);
         if (alasanBlokir != null) {
+            // yang ditampilkan hanya alasannya, bagian waktu setelah koma tidak ikut
             return Protokol.gabung("DITOLAK",
                     "Akun diblokir: " + alasanBlokir.split(",")[0] + ". Hubungi petugas di prodi.");
         }
@@ -141,13 +173,20 @@ public class ManajerLab {
                     "Maksimal " + Protokol.MAKS_PINJAM_PER_MAHASISWA + " barang per mahasiswa");
         }
 
+        // bagian rawan race condition
         if (b.tersedia() <= 0)
-            return Protokol.gabung("HABIS", barangId); // 1. CEK
+            return Protokol.gabung("HABIS", barangId); // langkah 1, cek stok
+        // jeda 5 ms hanya di mode tidak-aman
+        // di server sungguhan jarak antara cek dan ubah juga ada (penjadwalan thread,
+        // akses file),
+        // hanya saja sangat singkat sehingga bentrokan jarang terlihat
+        // jeda ini memperlebar celah itu supaya race condition pasti muncul saat demo
         if (!modeAman)
-            jeda(5); // celah untuk thread lain
-        b.tambahDipinjam(); // 2. AKSI
+            jeda(5);
+        b.tambahDipinjam(); // langkah 2, kurangi stok
 
         String id = String.format("PJ-%04d", nomorPinjam.incrementAndGet());
+        // pinjam dari lab lain harus menunggu persetujuan petugas dulu
         boolean lintas = !b.getLab().equals(lokasi);
         String status = lintas ? "MENUNGGU" : "DIPINJAM";
         LocalDateTime batas = jam.batasKembali(b.getMaksJam());
@@ -155,16 +194,22 @@ public class ManajerLab {
                 "");
         pinjaman.put(id, p);
 
+        // data langsung disimpan ke file dan dicatat di riwayat
         file.simpanPeminjaman(salinanPinjaman());
         file.catat(lintas ? "MINTA_LINTAS_LAB" : "PINJAM", id, nim, nama, barangId, "dipakai di " + lokasi);
         return Protokol.gabung("OK", id, status, batas.format(Peminjaman.JAM));
     }
 
-    /** Mahasiswa mengembalikan sendiri sambil melaporkan kondisi barang. */
+    // mahasiswa mengembalikan barang sendiri sambil memilih kondisinya
+    // statusnya belum selesai, masih menunggu dicek petugas lewat CCTV atau saat
+    // mengunci lab
     public synchronized String kembalikan(String id, String nim, String kondisi, String catatan) {
         Peminjaman p = pinjaman.get(id);
+        // nim dicocokkan supaya mahasiswa tidak bisa mengembalikan pinjaman orang lain
         if (p == null || !p.getNim().equals(nim))
             return Protokol.gabung("DITOLAK", "Pinjaman tidak ditemukan");
+        // yang boleh dikembalikan hanya barang yang sedang dipinjam atau yang terlambat
+        // sampai lab tutup
         if (!p.getStatus().equals("DIPINJAM") && !p.getStatus().equals("TIDAK_KEMBALI")) {
             return Protokol.gabung("DITOLAK", "Status pinjaman " + p.getStatus() + ", tidak bisa dikembalikan");
         }
@@ -173,6 +218,7 @@ public class ManajerLab {
         p.setStatus("DIKEMBALIKAN");
         boolean rusak = "RUSAK".equalsIgnoreCase(kondisi);
         p.setCatatan((rusak ? "Dilaporkan rusak" : "Dilaporkan baik") + (catatan.isBlank() ? "" : ": " + catatan));
+        // kalau mahasiswa melaporkan rusak, langsung dibuatkan laporan kerusakan
         if (rusak)
             buatLaporan(nim, p.getNama(), p.getBarangId(), "RUSAK", "Saat dikembalikan: " + catatan);
 
@@ -182,10 +228,8 @@ public class ManajerLab {
                 rusak ? "Dilaporkan rusak, menunggu pengecekan petugas" : "Menunggu pengecekan petugas");
     }
 
-    /**
-     * Laporan kerusakan barang lab (biasanya barang tetap: komputer, keyboard,
-     * mouse).
-     */
+    // laporan kerusakan dari mahasiswa, biasanya untuk barang tetap seperti
+    // komputer, keyboard, dan mouse
     public synchronized String lapor(String nim, String nama, String barangId, String keterangan) {
         if (!barang.containsKey(barangId))
             return Protokol.gabung("DITOLAK", "Barang tidak ditemukan");
@@ -196,6 +240,9 @@ public class ManajerLab {
         return Protokol.gabung("OK", l.getId());
     }
 
+    // membuat laporan baru dan menandai satu unit barang tidak bisa dipakai
+    // tidak synchronized sendiri karena hanya dipanggil dari method yang sudah
+    // synchronized
     private Laporan buatLaporan(String nim, String nama, String barangId, String jenis, String keterangan) {
         String id = String.format("LP-%03d", nomorLaporan.incrementAndGet());
         Laporan l = new Laporan(id, nim, nama, barangId, jenis, Protokol.bersihkan(keterangan),
@@ -207,20 +254,23 @@ public class ManajerLab {
     }
 
     // =====================================================================
-    // PETUGAS
+    // aksi petugas
     // =====================================================================
 
+    // menyetujui pinjam lintas lab
     public synchronized String setujui(String id) {
         Peminjaman p = pinjaman.get(id);
         if (p == null || !p.getStatus().equals("MENUNGGU"))
             return Protokol.gabung("DITOLAK", "Permintaan tidak ditemukan");
         p.setStatus("DIPINJAM");
+        // batas kembali dihitung ulang dari saat disetujui, bukan dari saat meminta
         p.setBatas(jam.batasKembali(barang.get(p.getBarangId()).getMaksJam()));
         file.simpanPeminjaman(salinanPinjaman());
         file.catat("SETUJUI", id, p.getNim(), p.getBarangId());
         return Protokol.gabung("OK", id);
     }
 
+    // menolak pinjam lintas lab, stok yang tadinya ditahan dikembalikan
     public synchronized String tolak(String id) {
         Peminjaman p = pinjaman.get(id);
         if (p == null || !p.getStatus().equals("MENUNGGU"))
@@ -233,10 +283,9 @@ public class ManajerLab {
         return Protokol.gabung("OK", id);
     }
 
-    /**
-     * Hasil pengecekan petugas (lewat CCTV atau saat mengunci lab).
-     * BAIK -> selesai. RUSAK / HILANG -> dibuat laporan dan mahasiswa diblokir.
-     */
+    // hasil pengecekan petugas lewat CCTV atau saat mengunci lab
+    // BAIK membuat pinjaman selesai, RUSAK atau HILANG membuat laporan baru dan
+    // peminjamnya diblokir
     public synchronized String verifikasi(String id, String hasil) {
         Peminjaman p = pinjaman.get(id);
         if (p == null)
@@ -246,17 +295,24 @@ public class ManajerLab {
             return Protokol.gabung("DITOLAK", "Pinjaman ini sudah selesai diproses");
         }
         Barang b = barang.get(p.getBarangId());
+        // kalau mahasiswa belum menekan Kembalikan tapi petugas sudah mengecek, stoknya
+        // dikembalikan di sini
         boolean masihDiTangan = !s.equals("DIKEMBALIKAN");
         if (masihDiTangan)
             b.kurangiDipinjam();
+        // penanda apakah mahasiswa sudah melaporkan rusak saat mengembalikan, supaya
+        // laporan tidak dibuat dua kali
         boolean sudahAdaLaporanRusak = p.getCatatan().startsWith("Dilaporkan rusak");
 
         switch (hasil) {
             case "BAIK":
                 p.setStatus("SELESAI");
+                // mahasiswa bilang rusak tapi ternyata baik, laporannya ditutup
                 if (sudahAdaLaporanRusak)
                     tutupLaporanTerakhir(p);
                 p.setCatatan("Dicek petugas, kondisi baik");
+                // barang yang tadinya tidak kembali ternyata ada, blokirnya dicabut kalau tidak
+                // ada masalah lain
                 if (s.equals("TIDAK_KEMBALI"))
                     bebaskanJikaTidakAdaMasalah(p.getNim());
                 break;
@@ -271,6 +327,7 @@ public class ManajerLab {
                 break;
             case "HILANG":
                 p.setStatus("HILANG");
+                // laporan rusak dari mahasiswa diganti dengan laporan hilang
                 if (sudahAdaLaporanRusak)
                     tutupLaporanTerakhir(p);
                 buatLaporan(p.getNim(), p.getNama(), p.getBarangId(), "HILANG",
@@ -280,6 +337,7 @@ public class ManajerLab {
                         "Menghilangkan " + b.getNama() + " " + Protokol.namaLab(b.getLab()) + " (" + id + ")");
                 break;
             default:
+                // hasil tidak dikenal, stok yang tadi dikurangi dikembalikan seperti semula
                 if (masihDiTangan)
                     b.tambahDipinjam();
                 return Protokol.gabung("DITOLAK", "Hasil harus BAIK, RUSAK, atau HILANG");
@@ -289,6 +347,7 @@ public class ManajerLab {
         return Protokol.gabung("OK", id, hasil);
     }
 
+    // menutup laporan yang masih baru untuk barang dan mahasiswa yang sama
     private void tutupLaporanTerakhir(Peminjaman p) {
         for (Laporan l : laporan.values()) {
             if (l.baru() && l.getBarangId().equals(p.getBarangId()) && l.getNim().equals(p.getNim())) {
@@ -300,6 +359,7 @@ public class ManajerLab {
         }
     }
 
+    // petugas menandai laporan selesai karena barang sudah diperbaiki atau diganti
     public synchronized String perbaiki(String idLaporan) {
         Laporan l = laporan.get(idLaporan);
         if (l == null || !l.baru())
@@ -311,7 +371,9 @@ public class ManajerLab {
         return Protokol.gabung("OK", idLaporan);
     }
 
+    // petugas mencabut blokir mahasiswa
     public synchronized String bebaskan(String nim) {
+        // remove() bernilai null kalau nim memang tidak ada di daftar blokir
         if (blokir.remove(nim) == null)
             return Protokol.gabung("DITOLAK", "NIM tidak sedang diblokir");
         file.simpanBlokir(blokir);
@@ -319,11 +381,14 @@ public class ManajerLab {
         return Protokol.gabung("OK", nim);
     }
 
+    // memblokir mahasiswa, alasan dan waktunya disimpan dengan pemisah koma
     private void blokirMahasiswa(String nim, String alasan) {
         blokir.put(nim, Protokol.bersihkan(alasan) + "," + LocalDateTime.now().withNano(0));
         file.simpanBlokir(blokir);
     }
 
+    // mencabut blokir hanya kalau mahasiswa itu tidak punya pinjaman bermasalah
+    // lain
     private void bebaskanJikaTidakAdaMasalah(String nim) {
         for (Peminjaman p : salinanPinjaman()) {
             if (p.getNim().equals(nim) && (p.getStatus().equals("TIDAK_KEMBALI")
@@ -334,25 +399,26 @@ public class ManajerLab {
             file.simpanBlokir(blokir);
     }
 
-    /**
-     * Dijalankan otomatis saat jam tutup (atau manual oleh petugas).
-     * Permintaan lintas lab yang belum disetujui dibatalkan. Barang yang belum
-     * kembali
-     * ditandai TIDAK_KEMBALI dan peminjamnya diblokir. Laporan untuk petugas yang
-     * mengunci lab ditulis ke file.
-     * 
-     * @return nama file laporan penutupan
-     */
+    // proses penutupan lab, berjalan otomatis saat jam tutup atau ditekan manual
+    // oleh petugas
+    // permintaan lintas lab yang belum disetujui dibatalkan, barang yang belum
+    // kembali ditandai TIDAK_KEMBALI,
+    // peminjamnya diblokir, lalu ringkasannya ditulis ke file untuk petugas yang
+    // mengunci lab
+    // hasilnya adalah nama file laporan penutupan
     public synchronized String prosesPenutupan() {
         if (alasanTutup == null)
-            alasanTutup = Protokol.DITUTUP_PETUGAS; // setelah ini PINJAM ditolak
+            alasanTutup = Protokol.DITUTUP_PETUGAS; // mulai dari sini semua PINJAM ditolak
         int tidakKembali = 0;
         for (Peminjaman p : salinanPinjaman()) {
             if (p.getStatus().equals("MENUNGGU")) {
+                // permintaan lintas lab yang belum disetujui dibatalkan dan stoknya
+                // dikembalikan
                 p.setStatus("DITOLAK");
                 p.setCatatan("Batal otomatis, lab tutup");
                 barang.get(p.getBarangId()).kurangiDipinjam();
             } else if (p.getStatus().equals("DIPINJAM")) {
+                // barang yang belum kembali saat lab tutup, peminjamnya langsung diblokir
                 p.setStatus("TIDAK_KEMBALI");
                 p.setCatatan("Belum dikembalikan saat lab tutup");
                 Barang b = barang.get(p.getBarangId());
@@ -366,6 +432,9 @@ public class ManajerLab {
         return file.tulisPenutupan(isiLaporanPenutupan());
     }
 
+    // menyusun isi file laporan penutupan, dikelompokkan per lab
+    // setiap lab berisi barang yang belum kembali, barang yang perlu dicek fisik,
+    // dan barang rusak atau hilang
     private List<String> isiLaporanPenutupan() {
         List<String> isi = new ArrayList<>();
         isi.add("LAPORAN PENUTUPAN LAB - " + LocalDateTime.now().withNano(0).toString().replace('T', ' '));
@@ -374,6 +443,7 @@ public class ManajerLab {
             isi.add("");
             isi.add("=== " + lab[1] + " ===");
             List<String> belum = new ArrayList<>(), cek = new ArrayList<>(), rusak = new ArrayList<>();
+            // pinjaman dikelompokkan berdasarkan lab asal barangnya
             for (Peminjaman p : salinanPinjaman()) {
                 if (!p.getLabAsal().equals(lab[0]))
                     continue;
@@ -384,6 +454,8 @@ public class ManajerLab {
                 if (p.getStatus().equals("DIKEMBALIKAN"))
                     cek.add(baris + " | " + p.getCatatan());
             }
+            // laporan yang belum selesai untuk barang di lab ini, dikenali dari awalan id
+            // barang, misalnya L1-
             for (Laporan l : laporan.values()) {
                 if (l.baru() && l.getBarangId().startsWith(lab[0] + "-")) {
                     rusak.add("  - " + namaBarang(l.getBarangId()) + " | " + l.getJenis() + " | " + l.getKeterangan());
@@ -400,13 +472,17 @@ public class ManajerLab {
     }
 
     // =====================================================================
-    // DATA UNTUK DITAMPILKAN
+    // data untuk ditampilkan di aplikasi
     // =====================================================================
 
+    // salinan daftar barang, yang dikembalikan salinan supaya map aslinya tidak
+    // bisa diubah dari luar
     public synchronized List<Barang> daftarBarang() {
         return new ArrayList<>(barang.values());
     }
 
+    // daftar barang lengkap dalam format pesan, dipakai untuk balasan perintah
+    // DAFTAR
     public synchronized String teksBarang() {
         StringBuilder sb = new StringBuilder("BARANG");
         for (Barang b : barang.values())
@@ -414,6 +490,8 @@ public class ManajerLab {
         return sb.toString();
     }
 
+    // stok terbaru setiap barang dalam format STOK|id,tersedia,jumlah|..., dipakai
+    // untuk siaran UDP
     public synchronized String teksStok() {
         StringBuilder sb = new StringBuilder("STOK");
         for (Barang b : barang.values()) {
@@ -422,14 +500,12 @@ public class ManajerLab {
         return sb.toString();
     }
 
-    /**
-     * Membuka lagi lab yang tadi ditutup petugas (misalnya setelah demo penutupan,
-     * atau salah tekan).
-     * Data penutupan (barang tidak kembali, blokir) tidak dibatalkan. Kalau perlu,
-     * cabut blokir lewat menu Blokir.
-     * Lab yang tutup karena hari libur atau sudah lewat jam operasional tetap tidak
-     * bisa dibuka.
-     */
+    // membuka lagi lab yang sebelumnya ditutup petugas, misalnya setelah demo
+    // penutupan atau karena salah tekan
+    // hasil penutupan (barang tidak kembali dan blokir) tetap berlaku, blokir bisa
+    // dicabut lewat menu Blokir
+    // lab yang tutup karena hari libur atau di luar jam operasional tidak bisa
+    // dibuka dengan cara ini
     public synchronized String bukaKembali() {
         if (alasanTutup == null)
             return Protokol.gabung("DITOLAK", "Lab memang sedang buka");
@@ -443,12 +519,17 @@ public class ManajerLab {
         return Protokol.gabung("OK", "Lab dibuka lagi");
     }
 
+    // status lab dalam format
+    // STATUS|buka|menitMenujuTutup|jamBuka|jamTutup|alasanTutup|sesi
+    // tidak synchronized karena hanya membaca nilai, dan alasanTutup sudah volatile
     public String teksStatus() {
         return Protokol.gabung("STATUS", jam.sedangBuka() && alasanTutup == null ? 1 : 0, jam.menitMenujuTutup(),
                 jam.getBuka().format(Peminjaman.JAM), jam.getTutup().format(Peminjaman.JAM),
                 alasanTutup == null ? "-" : Protokol.bersihkan(alasanTutup), sesi);
     }
 
+    // daftar pinjaman yang memenuhi syarat tertentu, syaratnya dikirim sebagai
+    // Predicate
     public List<Peminjaman> daftarPinjaman(Predicate<Peminjaman> syarat) {
         List<Peminjaman> hasil = new ArrayList<>();
         for (Peminjaman p : salinanPinjaman())
@@ -457,6 +538,7 @@ public class ManajerLab {
         return hasil;
     }
 
+    // daftar pinjaman dalam format pesan DATA|baris|baris|...
     public String teksPinjaman(Predicate<Peminjaman> syarat) {
         StringBuilder sb = new StringBuilder("DATA");
         for (Peminjaman p : daftarPinjaman(syarat))
@@ -468,6 +550,8 @@ public class ManajerLab {
         return new ArrayList<>(laporan.values());
     }
 
+    // daftar laporan dalam format pesan, urutannya dibalik supaya laporan terbaru
+    // tampil paling atas
     public synchronized String teksLaporan() {
         StringBuilder sb = new StringBuilder("DATA");
         List<Laporan> daftar = new ArrayList<>(laporan.values());
@@ -477,6 +561,7 @@ public class ManajerLab {
         return sb.toString();
     }
 
+    // daftar mahasiswa yang diblokir dalam format DATA|nim,alasan,waktu|...
     public synchronized String teksBlokir() {
         StringBuilder sb = new StringBuilder("DATA");
         for (Map.Entry<String, String> e : blokir.entrySet())
@@ -484,13 +569,19 @@ public class ManajerLab {
         return sb.toString();
     }
 
+    // alasan blokir seorang mahasiswa tanpa bagian waktunya, hasilnya null kalau
+    // tidak diblokir
     public synchronized String alasanBlokir(String nim) {
         String a = blokir.get(nim);
         return a == null ? null : a.split(",")[0];
     }
 
+    // salinan semua pinjaman supaya bisa dibaca tanpa bentrok dengan thread lain
+    // yang sedang mengubah map
     public List<Peminjaman> salinanPinjaman() {
-        synchronized (pinjaman) { // wajib saat iterasi synchronizedMap
+        // walaupun map-nya synchronizedMap, saat menyalin isinya tetap harus dikunci
+        // manual
+        synchronized (pinjaman) {
             return new ArrayList<>(pinjaman.values());
         }
     }
@@ -499,6 +590,8 @@ public class ManajerLab {
         return pinjaman.get(id);
     }
 
+    // menghitung berapa barang yang masih dipegang seorang mahasiswa, dipakai untuk
+    // aturan maksimal 2 barang
     private int jumlahAktifMilik(String nim) {
         int n = 0;
         for (Peminjaman p : salinanPinjaman())
@@ -507,6 +600,8 @@ public class ManajerLab {
         return n;
     }
 
+    // menghentikan thread sebentar, hanya dipakai di mode tidak-aman untuk demo
+    // race condition
     private static void jeda(long ms) {
         try {
             Thread.sleep(ms);

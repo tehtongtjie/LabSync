@@ -1,5 +1,32 @@
 package labsync.lab;
 
+import java.awt.AWTEvent;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Toolkit;
+import java.io.IOException;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.ButtonGroup;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+
 import labsync.jaringan.KlienTCP;
 import labsync.jaringan.Protokol;
 import labsync.jaringan.Siaran;
@@ -18,61 +45,35 @@ import labsync.ui.Segmen;
 import labsync.ui.Tema;
 import labsync.ui.Tombol;
 
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.ButtonGroup;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
-import javax.swing.Timer;
-import java.awt.AWTEvent;
-import java.awt.BorderLayout;
-import java.awt.CardLayout;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.GridBagLayout;
-import java.awt.GridLayout;
-import java.awt.Toolkit;
-import java.io.IOException;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-
-/**
- * Aplikasi di KOMPUTER LAB. Mahasiswa meminjam dan mengembalikan barang di
- * sini.
- * Labnya ditentukan saat aplikasi dibuka, jadi tidak bisa dipakai dari HP atau
- * laptop pribadi.
- *
- * Layar 1 (awal) : form masuk (NIM, nama) + barang lab ini yang sedang dipinjam
- * Layar 2 (mahasiswa) : pinjam barang lab ini / lab lain, kembalikan, lapor
- * kerusakan, keluar
- *
- * Argumen opsional: [IP server] [kode lab], misalnya: localhost L1
- */
+// aplikasi yang dipasang di komputer lab, tempat mahasiswa meminjam dan mengembalikan barang
+// lab ditentukan saat aplikasi dibuka, sehingga peminjaman dilakukan dari komputer lab, bukan dari HP
+// aplikasi ini punya dua layar:
+//   layar 1 (awal)       form masuk (NIM dan nama) serta barang lab ini yang sedang dipinjam
+//   layar 2 (mahasiswa)  pinjam barang lab ini atau lab lain, kembalikan, lapor kerusakan, keluar
+// argumen opsional: [IP server] [kode lab], contoh: localhost L1
 public class AplikasiLab extends JFrame {
 
-    private static final int KELUAR_OTOMATIS_DETIK = 180; // komputer lab dipakai bergantian
+    // komputer lab dipakai bergantian, jadi mahasiswa dikeluarkan otomatis setelah
+    // 3 menit tidak ada aktivitas
+    private static final int KELUAR_OTOMATIS_DETIK = 180;
 
     private final KlienTCP klien;
+    // kode lab tempat komputer ini berada, misalnya L1
     private final String lab;
 
     private final Map<String, String[]> barang = new LinkedHashMap<>(); // id -> kolom barang
     private final List<String[]> pinjamanSaya = new ArrayList<>();
+    // nim dan nama mahasiswa yang sedang masuk, null berarti belum ada yang masuk
     private String nim = null;
     private String nama = null;
 
+    // CardLayout untuk berpindah antara layar awal dan layar mahasiswa
     private final CardLayout kartuLayar = new CardLayout();
     private final JPanel layar = new JPanel(kartuLayar);
     private final JLabel jam = Tema.label("--:--:--", Font.BOLD, 18, Tema.TEKS);
     private final Lencana lencanaStatus = new Lencana("Menghubungkan...");
+    // banner di atas untuk pengingat jam tutup, notifikasi di bawah untuk hasil
+    // aksi
     private final Notifikasi banner = new Notifikasi();
     private final Notifikasi notifikasi = new Notifikasi();
     private final JPanel daftarDipinjamLab = new JPanel();
@@ -81,15 +82,21 @@ public class AplikasiLab extends JFrame {
     private final JLabel sapaan = Tema.label("", Font.BOLD, 22, Tema.TEKS);
     private final JLabel subSapaan = Tema.label("", Font.PLAIN, 13, Tema.TEKS_2);
     private final JLabel infoLab = Tema.label("", Font.PLAIN, 13, Tema.TEKS_2);
+    // kartu barang disusun tiga kolom
     private final JPanel gridBarang = new JPanel(new GridLayout(0, 3, 14, 14));
     private final JPanel daftarSaya = new JPanel();
     private final Lencana jumlahSaya = new Lencana("0 / 2", Tema.UTAMA, false);
     private final JLabel labelSiaran = Tema.label(" ", Font.PLAIN, 12, Tema.PUDAR);
     private Segmen pilihLab;
 
+    // dua nilai waktu ini diisi dari thread lain, karena itu dibuat volatile
     private volatile long terakhirSiaran = 0;
     private volatile long terakhirAktif = System.currentTimeMillis();
+    // id kabar terakhir, dipakai untuk membuang paket kabar yang sama yang datang
+    // lebih dari sekali
     private String idEventTerakhir = "";
+    // status lab terakhir dari server, nilai awal ini dipakai sebelum ada balasan
+    // dari server
     private String statusLab = "STATUS|0|0|08:00|17:00|-";
 
     public AplikasiLab(String host, String lab) {
@@ -98,16 +105,19 @@ public class AplikasiLab extends JFrame {
         this.lab = lab;
         getContentPane().setBackground(Tema.LATAR);
 
+        // mendaftarkan kedua layar ke CardLayout
         layar.setOpaque(false);
         layar.add(buatLayarAwal(), "AWAL");
         layar.add(buatLayarMahasiswa(), "MAHASISWA");
 
+        // tempat banner pengingat di bagian atas
         JPanel atasIsi = new JPanel(new BorderLayout());
         atasIsi.setOpaque(false);
         atasIsi.setBorder(BorderFactory.createEmptyBorder(16, 28, 0, 28));
         atasIsi.add(banner);
         atasIsi.setVisible(false); // muncul hanya saat ada pengingat dari server
 
+        // bagian bawah berisi notifikasi dan keterangan status siaran UDP
         JPanel bawah = new JPanel(new BorderLayout(0, 6));
         bawah.setOpaque(false);
         bawah.setBorder(BorderFactory.createEmptyBorder(0, 28, 10, 28));
@@ -128,15 +138,19 @@ public class AplikasiLab extends JFrame {
         setMinimumSize(new Dimension(1050, 680));
         setDefaultCloseOperation(EXIT_ON_CLOSE);
 
-        // setiap gerakan mouse / ketikan dianggap "masih dipakai"
+        // setiap gerakan mouse atau ketikan di mana pun dalam aplikasi dianggap masih
+        // dipakai
         Toolkit.getDefaultToolkit().addAWTEventListener(e -> terakhirAktif = System.currentTimeMillis(),
                 AWTEvent.MOUSE_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
+        // timer 1 detik untuk jam, status lab, dan keluar otomatis
         new Timer(1000, e -> tiapDetik()).start();
+        // data dimuat ulang tiap 10 detik sebagai cadangan kalau ada siaran UDP yang
+        // terlewat
         new Timer(10000, e -> muatUlang()).start();
     }
 
     // =====================================================================
-    // BILAH ATAS: logo, nama lab, jam, status
+    // bilah atas: logo, nama lab, jam, dan status lab
     // =====================================================================
     private JPanel buatBilahAtas() {
         JPanel kiri = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
@@ -164,24 +178,31 @@ public class AplikasiLab extends JFrame {
     }
 
     // =====================================================================
-    // LAYAR 1: AWAL
+    // layar 1: layar awal
     // =====================================================================
+
+    // layar awal berisi form masuk di kiri dan daftar barang lab ini yang sedang
+    // dipinjam di kanan
     private JPanel buatLayarAwal() {
+        // bagian atas form: lencana nama lab, judul, dan keterangan singkat
         Kartu form = new Kartu(new BorderLayout(0, 22), 32);
         JPanel atas = new JPanel(new BorderLayout(0, 6));
         atas.setOpaque(false);
-        atas.add(new Lencana("Komputer peminjaman", Tema.UTAMA, false), BorderLayout.NORTH);
         JPanel teksAtas = new JPanel(new BorderLayout(0, 6));
         teksAtas.setOpaque(false);
         teksAtas.add(Tema.label("Selamat datang", Font.BOLD, 26, Tema.TEKS), BorderLayout.NORTH);
         teksAtas.add(Tema.label("<html>Masukkan identitasmu untuk meminjam atau mengembalikan barang.</html>",
                 Font.PLAIN, 14, Tema.TEKS_2), BorderLayout.SOUTH);
+        // lencana nama lab dibungkus FlowLayout supaya tidak melar selebar form
         JPanel bungkusLencana = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         bungkusLencana.setOpaque(false);
         bungkusLencana.add(new Lencana(Protokol.namaLab(lab), Tema.UTAMA, false));
         atas.add(bungkusLencana, BorderLayout.NORTH);
         atas.add(teksAtas, BorderLayout.CENTER);
 
+        // kolom isian NIM dan nama disusun dari daftar campuran:
+        // String menjadi label, Integer menjadi jarak kosong, dan komponen lain dipakai
+        // apa adanya
         JPanel isian = new JPanel();
         isian.setOpaque(false);
         isian.setLayout(new BoxLayout(isian, BoxLayout.Y_AXIS));
@@ -190,12 +211,14 @@ public class AplikasiLab extends JFrame {
                     : o instanceof Integer ? (javax.swing.JComponent) Box.createVerticalStrut((Integer) o)
                             : (javax.swing.JComponent) o;
             c.setAlignmentX(LEFT_ALIGNMENT);
+            // tinggi kolom isian dikunci supaya tidak ikut memanjang
             if (c instanceof Isian)
                 c.setMaximumSize(new Dimension(Integer.MAX_VALUE, c.getPreferredSize().height));
             if (o instanceof String)
                 c.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
             isian.add(c);
         }
+        // Enter di kolom NIM pindah ke kolom nama, Enter di kolom nama langsung masuk
         isianNama.addActionListener(e -> masuk());
         isianNim.addActionListener(e -> isianNama.requestFocus());
 
@@ -204,6 +227,7 @@ public class AplikasiLab extends JFrame {
         masuk.setBorder(BorderFactory.createEmptyBorder(13, 16, 13, 16));
         masuk.addActionListener(e -> masuk());
 
+        // daftar aturan peminjaman di bagian bawah form
         JPanel aturan = new JPanel(new GridLayout(0, 1, 0, 8));
         aturan.setOpaque(false);
         aturan.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Tema.GARIS),
@@ -220,6 +244,7 @@ public class AplikasiLab extends JFrame {
             aturan.add(l);
         }
 
+        // susunan form dari atas ke bawah: judul, isian, tombol masuk, lalu aturan
         JPanel tengahForm = new JPanel(new BorderLayout(0, 20));
         tengahForm.setOpaque(false);
         JPanel isianDanTombol = new JPanel(new BorderLayout(0, 20));
@@ -230,8 +255,11 @@ public class AplikasiLab extends JFrame {
         tengahForm.add(aturan, BorderLayout.SOUTH);
         form.add(atas, BorderLayout.NORTH);
         form.add(tengahForm, BorderLayout.CENTER);
+        // lebar form tetap 460 px, tingginya mengikuti jendela
         form.setPreferredSize(new Dimension(460, 0));
 
+        // kartu kanan berisi barang dari lab ini yang sedang di luar, diisi lewat
+        // gambarDipinjamLab()
         daftarDipinjamLab.setOpaque(false);
         daftarDipinjamLab.setLayout(new BoxLayout(daftarDipinjamLab, BoxLayout.Y_AXIS));
         Kartu info = new Kartu(new BorderLayout(0, 16), 24);
@@ -247,6 +275,7 @@ public class AplikasiLab extends JFrame {
         return p;
     }
 
+    // judul kartu dengan keterangan kecil di bawahnya, keterangan boleh null
     private static JPanel judul(String teks, String ket) {
         JPanel p = new JPanel(new BorderLayout(0, 3));
         p.setOpaque(false);
@@ -257,10 +286,10 @@ public class AplikasiLab extends JFrame {
     }
 
     // =====================================================================
-    // LAYAR 2: MAHASISWA
+    // layar 2: layar mahasiswa
     // =====================================================================
     private JPanel buatLayarMahasiswa() {
-        // kepala: sapaan + tombol
+        // bagian kepala: sapaan di kiri, tombol lapor dan keluar di kanan
         Tombol lapor = new Tombol("Lapor Kerusakan", Tombol.Gaya.SEKUNDER, Ikon.Jenis.PERINGATAN);
         lapor.addActionListener(e -> laporKerusakan());
         Tombol keluar = new Tombol("Selesai & Keluar", Tombol.Gaya.SEKUNDER, Ikon.Jenis.KELUAR);
@@ -278,7 +307,8 @@ public class AplikasiLab extends JFrame {
         kepala.add(teksSapaan, BorderLayout.WEST);
         kepala.add(tombol, BorderLayout.EAST);
 
-        // pilihan lab
+        // pilihan lab, lab tempat komputer ini berada diberi tanda "(lab ini)" dan
+        // dipilih sejak awal
         String[] nama = new String[Protokol.LAB.length];
         int indeksLabIni = 0;
         for (int i = 0; i < nama.length; i++) {
@@ -286,6 +316,7 @@ public class AplikasiLab extends JFrame {
             if (Protokol.LAB[i][0].equals(lab))
                 indeksLabIni = i;
         }
+        // setiap lab diganti, kartu barangnya digambar ulang
         pilihLab = new Segmen(nama, i -> gambarBarang());
         pilihLab.pilih(indeksLabIni);
         JPanel barisLab = new JPanel(new BorderLayout(16, 0));
@@ -296,6 +327,8 @@ public class AplikasiLab extends JFrame {
         barisLab.add(bungkusSegmen, BorderLayout.WEST);
         barisLab.add(infoLab, BorderLayout.CENTER);
 
+        // kartu barang ditaruh di panel yang lebarnya mengikuti layar supaya hanya bisa
+        // digulir ke bawah
         gridBarang.setOpaque(false);
         JPanel bungkusGrid = new PanelIkutLebar();
         bungkusGrid.setOpaque(false);
@@ -307,7 +340,7 @@ public class AplikasiLab extends JFrame {
         kiri.add(barisLab, BorderLayout.NORTH);
         kiri.add(Tema.gulir(bungkusGrid), BorderLayout.CENTER);
 
-        // panel kanan: pinjaman saya
+        // panel kanan berisi daftar pinjaman milik mahasiswa yang sedang masuk
         daftarSaya.setOpaque(false);
         daftarSaya.setLayout(new BoxLayout(daftarSaya, BoxLayout.Y_AXIS));
         JPanel kepalaSaya = new JPanel(new BorderLayout());
@@ -332,14 +365,19 @@ public class AplikasiLab extends JFrame {
         return p;
     }
 
+    // kode lab yang sedang dipilih di Segmen, misalnya L2
     private String labTerpilih() {
         return Protokol.LAB[pilihLab.terpilih()][0];
     }
 
-    /** Kartu barang untuk lab yang dipilih (hanya barang yang boleh dipinjam). */
+    // menggambar ulang kartu barang untuk lab yang dipilih, hanya barang yang boleh
+    // dipinjam yang ditampilkan
+    // urutan kolom barang: id, lab, kode, nama, jumlah, tersedia, kategori,
+    // maksJam, rusak
     private void gambarBarang() {
         gridBarang.removeAll();
         String labBarang = labTerpilih();
+        // lintas berarti mahasiswa memilih barang dari lab lain
         boolean lintas = !labBarang.equals(lab);
         String[] st = Protokol.pecah(statusLab);
         boolean labBuka = st[1].equals("1");
@@ -349,10 +387,12 @@ public class AplikasiLab extends JFrame {
                 lintas ? Tema.PERINGATAN : Tema.SUKSES));
         infoLab.setIconTextGap(8);
         for (String[] k : barang.values()) {
+            // lewati barang dari lab lain dan barang tetap seperti komputer
             if (!k[1].equals(labBarang) || !k[6].equals("PINJAM"))
                 continue;
             int ada = Integer.parseInt(k[5]), total = Integer.parseInt(k[4]);
 
+            // bagian atas kartu: kotak kode barang, nama, dan jumlah yang tersedia
             Kartu kartu = new Kartu(new BorderLayout(0, 14), 18);
             JPanel atas = new JPanel(new BorderLayout(12, 0));
             atas.setOpaque(false);
@@ -363,10 +403,15 @@ public class AplikasiLab extends JFrame {
             teks.add(Tema.label(ada + " dari " + total + " tersedia", Font.PLAIN, 12, Tema.TEKS_2), BorderLayout.SOUTH);
             atas.add(teks, BorderLayout.CENTER);
 
+            // bagian bawah kartu: batang stok dan tombol pinjam
             BatangStok batang = new BatangStok();
             batang.atur(ada, total);
+            // teks tombol menyesuaikan keadaan: lab tutup, stok habis, pinjam lintas lab,
+            // atau pinjam biasa
             Tombol pinjam = new Tombol(!labBuka ? "Lab tutup" : ada <= 0 ? "Habis" : lintas ? "Minta Pinjam" : "Pinjam",
                     lintas ? Tombol.Gaya.SEKUNDER : Tombol.Gaya.PRIMER);
+            // tombol hanya bisa diklik kalau lab buka dan stok masih ada
+            // ini hanya pengaman tampilan, keputusan akhirnya tetap di server
             pinjam.setEnabled(labBuka && ada > 0);
             pinjam.addActionListener(e -> pinjam(k[0], k[3]));
             JPanel bawah = new JPanel(new BorderLayout(0, 14));
@@ -382,13 +427,17 @@ public class AplikasiLab extends JFrame {
         gridBarang.repaint();
     }
 
+    // menggambar ulang daftar pinjaman milik mahasiswa yang sedang masuk
+    // urutan kolom baris pinjaman ada di komentar kelas Protokol
     private void gambarPinjamanSaya() {
         daftarSaya.removeAll();
         int aktif = 0;
         for (String[] k : pinjamanSaya) {
             String status = k[9];
+            // pinjaman yang sudah selesai atau ditolak tidak perlu ditampilkan lagi
             if (status.equals("SELESAI") || status.equals("DITOLAK"))
                 continue;
+            // yang dihitung ke batas 2 barang hanya yang masih dipegang mahasiswa
             if (!status.equals("DIKEMBALIKAN") && !status.equals("RUSAK") && !status.equals("HILANG"))
                 aktif++;
 
@@ -402,9 +451,12 @@ public class AplikasiLab extends JFrame {
             teks.add(Tema.label(k[4], Font.BOLD, 14, Tema.TEKS), BorderLayout.NORTH);
             teks.add(Tema.label(k[0] + " · " + Protokol.namaLab(k[5]).substring(0, 5) + " · batas " + k[8], Font.PLAIN,
                     12, Tema.TEKS_2), BorderLayout.SOUTH);
+            // substring(3) mengambil kode barang dari id, misalnya L1-LCD menjadi LCD
             item.add(new KotakKode(k[3].substring(3), 40), BorderLayout.WEST);
             item.add(teks, BorderLayout.CENTER);
 
+            // bagian bawah item: lencana status di kiri, tombol Kembalikan di kanan kalau
+            // masih bisa dikembalikan
             JPanel bawah = new JPanel(new BorderLayout());
             bawah.setOpaque(false);
             JPanel kiriBawah = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
@@ -417,21 +469,25 @@ public class AplikasiLab extends JFrame {
                 bawah.add(kembali, BorderLayout.EAST);
             }
             item.add(bawah, BorderLayout.SOUTH);
+            // tinggi item dikunci supaya tidak melar di dalam BoxLayout
             item.setMaximumSize(new Dimension(Integer.MAX_VALUE, item.getPreferredSize().height));
             daftarSaya.add(item);
         }
+        // pesan khusus kalau belum ada pinjaman sama sekali
         if (daftarSaya.getComponentCount() == 0) {
             JLabel kosong = Tema.label("<html><div style='width:250px'>Belum ada barang yang kamu pinjam. "
                     + "Pilih barang di sebelah kiri untuk mulai.</div></html>", Font.PLAIN, 13, Tema.PUDAR);
             kosong.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
             daftarSaya.add(kosong);
         }
+        // lencana jumlah berubah oranye kalau sudah mencapai batas maksimal
         jumlahSaya.atur(aktif + " / " + Protokol.MAKS_PINJAM_PER_MAHASISWA,
                 aktif >= Protokol.MAKS_PINJAM_PER_MAHASISWA ? Tema.PERINGATAN : Tema.UTAMA);
         daftarSaya.revalidate();
         daftarSaya.repaint();
     }
 
+    // mengubah kode status dari server menjadi teks yang mudah dipahami mahasiswa
     static String teksStatus(String status, boolean terlambat) {
         switch (status) {
             case "MENUNGGU":
@@ -451,12 +507,14 @@ public class AplikasiLab extends JFrame {
         }
     }
 
-    /** Layar awal: barang dari lab ini yang sedang di luar. */
+    // mengisi daftar di layar awal dengan barang dari lab ini yang sedang di luar
     private void gambarDipinjamLab(String balasan) {
         daftarDipinjamLab.removeAll();
         String[] p = Protokol.pecah(balasan);
+        // bagian pertama adalah kata DATA, jadi perulangan dimulai dari indeks 1
         for (int i = 1; i < p.length; i++) {
             String[] k = p[i].split(",");
+            // hanya barang yang lab asalnya sama dengan lab komputer ini
             if (!k[5].equals(lab))
                 continue;
             JPanel baris = new JPanel(new BorderLayout(14, 0));
@@ -465,6 +523,8 @@ public class AplikasiLab extends JFrame {
             baris.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
             baris.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Tema.HOVER),
                     BorderFactory.createEmptyBorder(12, 0, 12, 0)));
+            // keterangan berisi nama peminjam, batas kembali, dan lab tujuan kalau
+            // barangnya dibawa ke lab lain
             JPanel teks = new JPanel(new BorderLayout(0, 3));
             teks.setOpaque(false);
             teks.add(Tema.label(k[4], Font.BOLD, 14, Tema.TEKS), BorderLayout.NORTH);
@@ -475,6 +535,7 @@ public class AplikasiLab extends JFrame {
                                             : " · dibawa ke " + Protokol.namaLab(k[6]).substring(0, 5)),
                             Font.PLAIN, 12, Tema.TEKS_2),
                     BorderLayout.SOUTH);
+            // GridBagLayout dipakai supaya lencana status berada di tengah secara tegak
             JPanel kanan = new JPanel(new GridBagLayout());
             kanan.setOpaque(false);
             kanan.add(new Lencana(teksStatus(k[9], k[10].equals("1"))));
@@ -494,19 +555,24 @@ public class AplikasiLab extends JFrame {
     }
 
     // =====================================================================
-    // AKSI (MODUL 3: komunikasi jaringan di thread terpisah supaya layar tidak
-    // hang)
+    // aksi (modul 3: komunikasi jaringan di thread terpisah agar layar tidak hang)
     // =====================================================================
+
+    // menjalankan tugas di thread baru, dipakai untuk semua komunikasi ke server
     private void diLatar(Runnable tugas) {
         new Thread(tugas, "AplikasiLab-" + lab).start();
     }
 
+    // mengambil data terbaru dari server lalu memperbarui tampilan
     void muatUlang() {
         diLatar(() -> {
             String daftar = klien.kirim("DAFTAR");
             String status = klien.kirim("STATUS");
             String aktif = klien.kirim("PINJAMAN|AKTIF");
+            // pinjaman milik mahasiswa hanya diambil kalau ada yang sedang masuk
             String saya = nim == null ? null : klien.kirim("PINJAMAN|NIM:" + nim);
+            // perubahan tampilan harus dijalankan di thread GUI, karena itu dibungkus
+            // invokeLater
             SwingUtilities.invokeLater(() -> {
                 isiBarang(daftar);
                 if (status.startsWith("STATUS")) {
@@ -517,13 +583,19 @@ public class AplikasiLab extends JFrame {
                     gambarBarang();
                 if (aktif.startsWith("DATA"))
                     gambarDipinjamLab(aktif);
+                // nim dicek lagi karena bisa saja mahasiswa sudah keluar selama menunggu
+                // balasan server
                 if (saya != null && nim != null)
                     isiPinjamanSaya(saya);
             });
         });
     }
 
+    // mahasiswa masuk dengan NIM dan nama, tanpa password karena hanya bisa dari
+    // komputer lab
     private void masuk() {
+        // isian dibersihkan dari karakter pemisah, NIM diubah ke huruf besar supaya
+        // penulisannya seragam
         String n = Protokol.bersihkan(isianNim.getText()).toUpperCase();
         String nm = Protokol.bersihkan(isianNama.getText());
         if (n.isEmpty() || nm.isEmpty()) {
@@ -540,6 +612,8 @@ public class AplikasiLab extends JFrame {
         muatUlang();
     }
 
+    // mengosongkan data mahasiswa lalu kembali ke layar awal supaya orang
+    // berikutnya tidak memakai akun yang sama
     private void keluar(String pesan) {
         nim = null;
         nama = null;
@@ -550,7 +624,10 @@ public class AplikasiLab extends JFrame {
         notifikasi.tampil(pesan, Tema.UTAMA);
     }
 
+    // mengirim permintaan pinjam ke server
     private void pinjam(String barangId, String namaBarang) {
+        // nim dan nama disalin dulu supaya tetap benar walaupun mahasiswa keluar
+        // sebelum balasan datang
         String n = nim, nm = nama;
         diLatar(() -> {
             String b = klien.kirim(Protokol.gabung("PINJAM", n, nm, lab, barangId));
@@ -558,6 +635,7 @@ public class AplikasiLab extends JFrame {
             SwingUtilities.invokeLater(() -> {
                 String[] p = Protokol.pecah(b);
                 if (p[0].equals("OK") && p[2].equals("MENUNGGU")) {
+                    // pinjam lintas lab, barangnya belum boleh diambil sebelum disetujui petugas
                     notifikasi.tampil(
                             "Permintaan " + namaBarang
                                     + " dikirim ke petugas. Tunggu persetujuan sebelum mengambil barang.",
@@ -567,6 +645,7 @@ public class AplikasiLab extends JFrame {
                             namaBarang + " berhasil dipinjam (" + p[1] + "). Kembalikan sebelum pukul " + p[3] + ".",
                             Tema.SUKSES);
                 } else if (p[0].equals("HABIS")) {
+                    // terjadi kalau unit terakhir sudah lebih dulu dipinjam orang lain
                     notifikasi.tampil(namaBarang + " habis, keduluan peminjam lain.", Tema.BAHAYA);
                 } else {
                     notifikasi.tampil(p.length > 1 ? p[1] : b, Tema.BAHAYA);
@@ -576,9 +655,12 @@ public class AplikasiLab extends JFrame {
         });
     }
 
+    // menampilkan dialog pengembalian, mahasiswa memilih kondisi barang lalu
+    // menulis catatan kalau rusak
     private void kembalikan(String id, String namaBarang) {
         Radio baik = new Radio("Baik, tidak ada masalah", true);
         Radio rusak = new Radio("Ada kerusakan", false);
+        // ButtonGroup supaya hanya satu pilihan kondisi yang bisa dipilih
         ButtonGroup g = new ButtonGroup();
         g.add(baik);
         g.add(rusak);
@@ -587,6 +669,8 @@ public class AplikasiLab extends JFrame {
                 .kolom("Kondisi barang", baik).jarak(8).tambah(rusak)
                 .kolom("Catatan (wajib kalau rusak)", catatan)
                 .catatan("Petugas akan mengecek lewat CCTV atau saat mengunci lab.");
+        // catatan wajib diisi kalau memilih rusak, kalau kosong dialog tidak bisa
+        // ditutup
         if (!KotakDialog.formulir(this, "Kembalikan " + namaBarang,
                 "Taruh barang kembali di tempatnya, lalu pilih kondisinya.", Ikon.Jenis.KOTAK, isi, "Kembalikan",
                 () -> rusak.isSelected() && catatan.getText().isBlank() ? "Jelaskan kerusakannya di kolom catatan"
@@ -607,8 +691,11 @@ public class AplikasiLab extends JFrame {
         });
     }
 
+    // menampilkan dialog laporan kerusakan untuk barang di lab ini, termasuk barang
+    // tetap seperti komputer
     private void laporKerusakan() {
         Pilihan pilih = new Pilihan();
+        // id barang disimpan terpisah dengan urutan yang sama seperti isi dropdown
         List<String> ids = new ArrayList<>();
         for (String[] k : barang.values()) {
             if (!k[1].equals(lab))
@@ -639,10 +726,14 @@ public class AplikasiLab extends JFrame {
     }
 
     // =====================================================================
-    // DATA
+    // data
     // =====================================================================
+
+    // menyimpan daftar barang dari balasan DAFTAR ke map barang
     private void isiBarang(String balasan) {
         String[] p = Protokol.pecah(balasan);
+        // balasan yang bukan BARANG berarti ada masalah, misalnya server tidak
+        // tersambung
         if (!p[0].equals("BARANG")) {
             notifikasi.tampil(p.length > 1 ? p[1] : balasan, Tema.BAHAYA);
             return;
@@ -656,6 +747,7 @@ public class AplikasiLab extends JFrame {
             gambarBarang();
     }
 
+    // menyimpan daftar pinjaman milik mahasiswa lalu menggambar ulang panel kanan
     private void isiPinjamanSaya(String balasan) {
         String[] p = Protokol.pecah(balasan);
         if (!p[0].equals("DATA"))
@@ -666,8 +758,11 @@ public class AplikasiLab extends JFrame {
         gambarPinjamanSaya();
     }
 
+    // dijalankan setiap detik oleh Timer
     private void tiapDetik() {
         jam.setText(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
+        // memperbarui lencana status lab di bilah atas
+        // isi status: STATUS|buka|menitMenujuTutup|jamBuka|jamTutup|alasanTutup|sesi
         String[] s = Protokol.pecah(statusLab);
         if (!s[5].equals("-"))
             lencanaStatus.atur("Tutup · " + s[5], Tema.BAHAYA);
@@ -676,17 +771,22 @@ public class AplikasiLab extends JFrame {
         else
             lencanaStatus.atur("Tutup · buka " + s[3] + " - " + s[4], Tema.BAHAYA);
 
+        // server mengirim status tiap 2 detik, jadi lebih dari 6 detik tanpa siaran
+        // dianggap terputus
         if (terakhirSiaran > 0 && System.currentTimeMillis() - terakhirSiaran > 6000) {
             labelSiaran.setForeground(Tema.BAHAYA);
             labelSiaran.setText("Siaran UDP tidak terdeteksi (server mati atau beda jaringan)");
         }
+        // keluar otomatis kalau mahasiswa tidak melakukan apa pun selama 3 menit
         if (nim != null && System.currentTimeMillis() - terakhirAktif > KELUAR_OTOMATIS_DETIK * 1000L) {
             keluar("Keluar otomatis karena tidak ada aktivitas selama " + (KELUAR_OTOMATIS_DETIK / 60) + " menit.");
         }
     }
 
-    /** MODUL 6: dipanggil dari thread penerima UDP. */
+    // modul 6: dipanggil setiap ada paket UDP masuk, dijalankan dari thread
+    // penerima siaran
     private void terimaSiaran(String pesan) {
+        // dipindah ke thread GUI karena isinya mengubah tampilan
         SwingUtilities.invokeLater(() -> {
             terakhirSiaran = System.currentTimeMillis();
             labelSiaran.setForeground(Tema.PUDAR);
@@ -694,12 +794,14 @@ public class AplikasiLab extends JFrame {
             String[] p = Protokol.pecah(pesan);
             switch (p[0]) {
                 case "STATUS":
+                    // kartu barang hanya digambar ulang kalau status buka atau tutupnya berubah
                     boolean bukaBerubah = !Protokol.pecah(statusLab)[1].equals(p[1]);
                     statusLab = pesan;
                     if (bukaBerubah && nim != null)
                         gambarBarang(); // tombol Pinjam ikut terkunci saat lab tutup
                     break;
                 case "STOK":
+                    // memperbarui angka tersedia setiap barang, isinya STOK|id,tersedia,jumlah|...
                     boolean berubah = false;
                     for (int i = 1; i < p.length; i++) {
                         String[] k = p[i].split(",");
@@ -709,16 +811,18 @@ public class AplikasiLab extends JFrame {
                             berubah = true;
                         }
                     }
+                    // digambar ulang hanya kalau ada stok yang benar-benar berubah
                     if (berubah && nim != null)
                         gambarBarang();
                     break;
                 case "EVENT":
                     if (p[1].equals(idEventTerakhir))
-                        return; // duplikat dari jaringan lain
+                        return; // paket yang sama datang lagi dari jaringan lain
                     idEventTerakhir = p[1];
+                    // pengingat dan kabar lab tutup ditampilkan sebagai banner yang tetap di atas
                     if (p[2].equals("PENGINGAT") || p[2].equals("TUTUP")) {
-                        // teks TUTUP dari server berisi nama file laporan untuk petugas, mahasiswa
-                        // cukup tahu lab sudah tutup
+                        // teks TUTUP berisi nama file laporan untuk petugas, mahasiswa cukup tahu lab
+                        // tutup
                         String teks = p[2].equals("TUTUP")
                                 ? "Lab sudah ditutup. Peminjaman tidak bisa dilakukan sampai lab dibuka lagi."
                                 : p[3];
@@ -726,12 +830,15 @@ public class AplikasiLab extends JFrame {
                         banner.tampil(teks, p[2].equals("TUTUP") ? Tema.BAHAYA : Tema.PERINGATAN, true);
                         Toolkit.getDefaultToolkit().beep();
                     }
+                    // lab dibuka lagi oleh petugas, banner disembunyikan
                     if (p[2].equals("BUKA")) {
                         banner.sembunyi();
                         banner.getParent().setVisible(false);
                         if (nim != null)
                             notifikasi.tampil(p[3], Tema.SUKSES);
                     }
+                    // kabar persetujuan lintas lab, mahasiswanya dikenali dari nama yang tertulis
+                    // di dalam kurung
                     if (nim != null && (p[2].equals("SETUJU") || p[2].equals("TOLAK"))
                             && p[3].contains("(" + nama + ")")) {
                         notifikasi.tampil(
@@ -739,6 +846,7 @@ public class AplikasiLab extends JFrame {
                                         : "Permintaanmu ditolak petugas.",
                                 p[2].equals("SETUJU") ? Tema.SUKSES : Tema.BAHAYA);
                     }
+                    // setiap ada kejadian, data dimuat ulang supaya tampilan sesuai
                     muatUlang();
                     break;
                 default:
@@ -746,10 +854,8 @@ public class AplikasiLab extends JFrame {
         });
     }
 
-    /**
-     * Panel di dalam JScrollPane yang lebarnya selalu mengikuti layar (hanya gulir
-     * ke bawah).
-     */
+    // panel di dalam JScrollPane yang lebarnya selalu mengikuti layar, jadi hanya
+    // bisa digulir ke bawah
     private static class PanelIkutLebar extends JPanel implements javax.swing.Scrollable {
         PanelIkutLebar() {
             super(new BorderLayout());
@@ -759,18 +865,22 @@ public class AplikasiLab extends JFrame {
             return getPreferredSize();
         }
 
+        // jarak gulir untuk satu putaran roda mouse
         public int getScrollableUnitIncrement(java.awt.Rectangle r, int o, int d) {
             return 16;
         }
 
+        // jarak gulir saat mengklik area kosong di scrollbar
         public int getScrollableBlockIncrement(java.awt.Rectangle r, int o, int d) {
             return 200;
         }
 
+        // true berarti lebar panel selalu disamakan dengan lebar area gulir
         public boolean getScrollableTracksViewportWidth() {
             return true;
         }
 
+        // false berarti tinggi panel mengikuti isinya, sehingga bisa digulir ke bawah
         public boolean getScrollableTracksViewportHeight() {
             return false;
         }
@@ -780,6 +890,8 @@ public class AplikasiLab extends JFrame {
         Tema.pasang();
         String host = args.length > 0 ? args[0] : null;
         String lab = args.length > 1 ? args[1].toUpperCase() : null;
+        // kalau IP server atau kode lab belum diberikan lewat argumen, keduanya diminta
+        // lewat dialog
         if (host == null || lab == null || !Protokol.labValid(lab)) {
             Isian fHost = new Isian("Contoh: 192.168.1.10");
             fHost.setText(host == null ? "localhost" : host);
@@ -797,14 +909,19 @@ public class AplikasiLab extends JFrame {
             host = fHost.getText().trim();
             lab = Protokol.LAB[fLab.getSelectedIndex()][0];
         }
+        // variabel di dalam lambda harus final, jadi nilainya disalin dulu
         String h = host, l = lab;
+        // jendela dibuat di thread GUI sesuai aturan Swing
         SwingUtilities.invokeLater(() -> {
             AplikasiLab app = new AplikasiLab(h, l);
             try {
+                // mulai mendengarkan siaran UDP di thread terpisah bernama Penerima-UDP
                 Siaran.dengarkan(app::terimaSiaran, "Penerima-UDP");
             } catch (IOException e) {
                 app.labelSiaran.setText("Gagal membuka siaran UDP: " + e.getMessage());
             }
+            // posisi jendela diatur oleh sistem operasi, jadi beberapa AplikasiLab di satu
+            // laptop tidak saling menumpuk
             app.setLocationByPlatform(true);
             app.setVisible(true);
             app.muatUlang();

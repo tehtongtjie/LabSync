@@ -23,18 +23,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * MODUL 1 (Stream I/O): semua urusan baca dan tulis file.
- *
- * inventaris.csv daftar barang keempat lab (dibuat otomatis kalau belum ada)
- * peminjaman.csv semua transaksi pinjam (ditulis ulang setiap ada perubahan,
- * dibaca saat server start)
- * laporan.csv laporan barang rusak / hilang
- * blokir.csv mahasiswa yang diblokir beserta alasannya
- * riwayat.csv catatan setiap kejadian (mode append, tidak pernah ditimpa)
- * petugas_ip.txt daftar IP komputer petugas (pengganti login)
- * penutupan_<tanggal>.txt laporan untuk petugas yang mengunci lab jam 17.00
- */
+// modul 1 (stream I/O), semua urusan baca dan tulis file ada di kelas ini
+// file yang dipakai, semuanya berada di folder LabSync:
+//   inventaris.csv            daftar barang keempat lab (dibuat otomatis kalau belum ada)
+//   peminjaman.csv            semua transaksi pinjam (ditulis ulang tiap ada perubahan, dibaca saat server menyala)
+//   laporan.csv               laporan barang rusak atau hilang
+//   blokir.csv                mahasiswa yang diblokir beserta alasannya
+//   riwayat.csv               catatan setiap kejadian (mode append, tidak pernah ditimpa)
+//   petugas_ip.txt            daftar IP komputer petugas (pengganti login)
+//   penutupan_<tanggal>.txt   laporan untuk petugas yang mengunci lab saat jam tutup
+// method di kelas ini tidak synchronized sendiri, karena selalu dipanggil dari method ManajerLab yang sudah synchronized
 public class Penyimpanan {
 
     public static final String FILE_INVENTARIS = "inventaris.csv";
@@ -45,6 +43,9 @@ public class Penyimpanan {
     private static final String FILE_IP_PETUGAS = "petugas_ip.txt";
 
     // ---------------------------------------------------------------- inventaris
+
+    // membaca inventaris.csv menjadi map dengan id barang sebagai kunci
+    // kalau filenya belum ada, dibuat dulu dengan data bawaan
     public Map<String, Barang> bacaInventaris() throws IOException {
         if (!new File(FILE_INVENTARIS).exists()) {
             tulis(FILE_INVENTARIS, inventarisBawaan(), false);
@@ -52,8 +53,10 @@ public class Penyimpanan {
         }
         Map<String, Barang> hasil = new LinkedHashMap<>();
         for (String b : baca(FILE_INVENTARIS)) {
+            // baris kosong dan baris komentar dilewati
             if (b.isBlank() || b.startsWith("#"))
                 continue;
+            // urutan kolom: lab,kode,nama,jumlah,kategori,maks_jam
             String[] k = b.split(",");
             Barang barang = new Barang(k[0].trim(), k[1].trim(), k[2].trim(), Integer.parseInt(k[3].trim()),
                     k[4].trim().toUpperCase(), Integer.parseInt(k[5].trim()));
@@ -62,15 +65,15 @@ public class Penyimpanan {
         return hasil;
     }
 
-    /**
-     * Dipakai kalau inventaris.csv belum ada. Isinya mengikuti barang yang memang
-     * ada di lab prodi:
-     * LCD proyektor (satu per lab), headphone, dan kabel HDMI. Komputer, keyboard,
-     * dan mouse tidak boleh dibawa.
-     */
+    // inventaris bawaan saat inventaris.csv belum ada, isinya mengikuti barang yang
+    // memang ada di lab prodi,
+    // yaitu LCD proyektor (satu per lab), headphone, dan kabel HDMI
+    // komputer, keyboard, dan mouse dicatat dengan kategori TETAP karena tidak
+    // boleh dibawa
     private static List<String> inventarisBawaan() {
         List<String> baris = new ArrayList<>();
         baris.add("# lab,kode,nama,jumlah,kategori(PINJAM/TETAP),maks_jam");
+        // jumlah komputer dan headphone di Lab 1 sampai Lab 4, sesuai urutan
         int[] komputer = { 30, 25, 30, 40 };
         int[] headphone = { 10, 10, 10, 15 };
         for (int i = 0; i < 4; i++) {
@@ -86,6 +89,9 @@ public class Penyimpanan {
     }
 
     // ---------------------------------------------------------------- peminjaman
+
+    // membaca semua pinjaman dari file, dipakai saat server menyala untuk
+    // memulihkan data
     public List<Peminjaman> bacaPeminjaman() throws IOException {
         List<Peminjaman> hasil = new ArrayList<>();
         if (!new File(FILE_PINJAMAN).exists())
@@ -96,6 +102,8 @@ public class Penyimpanan {
         return hasil;
     }
 
+    // menulis ulang seluruh isi peminjaman.csv setiap ada perubahan
+    // cara ini lebih sederhana daripada mengubah satu baris di tengah file
     public void simpanPeminjaman(Collection<Peminjaman> daftar) {
         List<String> baris = new ArrayList<>();
         for (Peminjaman p : daftar)
@@ -104,6 +112,7 @@ public class Penyimpanan {
     }
 
     // ---------------------------------------------------------------- laporan
+
     public List<Laporan> bacaLaporan() throws IOException {
         List<Laporan> hasil = new ArrayList<>();
         if (!new File(FILE_LAPORAN).exists())
@@ -114,6 +123,8 @@ public class Penyimpanan {
         return hasil;
     }
 
+    // sama seperti peminjaman, seluruh isi laporan.csv ditulis ulang setiap ada
+    // perubahan
     public void simpanLaporan(Collection<Laporan> daftar) {
         List<String> baris = new ArrayList<>();
         for (Laporan l : daftar)
@@ -122,6 +133,9 @@ public class Penyimpanan {
     }
 
     // ---------------------------------------------------------------- blokir
+
+    // membaca blokir.csv, bagian sebelum koma pertama adalah nim, sisanya alasan
+    // dan waktu blokir
     public Map<String, String> bacaBlokir() throws IOException {
         Map<String, String> hasil = new LinkedHashMap<>();
         if (!new File(FILE_BLOKIR).exists())
@@ -142,12 +156,19 @@ public class Penyimpanan {
     }
 
     // ---------------------------------------------------------------- riwayat
+
+    // menambahkan satu baris ke riwayat.csv berisi waktu, jenis aksi, dan detailnya
+    // memakai mode append (true) supaya catatan lama tidak pernah terhapus
     public void catat(String aksi, String... detail) {
         String baris = LocalDateTime.now().withNano(0) + "," + aksi + "," + String.join(",", detail);
         tulisAman(FILE_RIWAYAT, List.of(baris), true);
     }
 
     // ---------------------------------------------------------------- IP petugas
+
+    // membaca daftar IP petugas, baris kosong dan komentar dilewati
+    // kalau filenya belum ada, dibuat dengan isi 127.0.0.1 supaya laptop server
+    // sendiri langsung dianggap petugas
     public Set<String> bacaIpPetugas() {
         Set<String> hasil = new LinkedHashSet<>();
         try {
@@ -169,6 +190,11 @@ public class Penyimpanan {
     }
 
     // ---------------------------------------------------------------- penutupan
+
+    // menulis laporan penutupan ke file dengan nama sesuai tanggal hari ini,
+    // misalnya penutupan_2026-12-22.txt
+    // kalau penutupan dijalankan dua kali di hari yang sama, file sebelumnya
+    // ditimpa
     public String tulisPenutupan(List<String> isi) {
         String nama = "penutupan_" + LocalDateTime.now().toLocalDate() + ".txt";
         tulisAman(nama, isi, false);
@@ -176,6 +202,8 @@ public class Penyimpanan {
     }
 
     // ---------------------------------------------------------------- dasar
+
+    // membaca seluruh isi file per baris dengan encoding UTF-8
     private static List<String> baca(String file) throws IOException {
         List<String> hasil = new ArrayList<>();
         try (BufferedReader in = new BufferedReader(
@@ -187,6 +215,10 @@ public class Penyimpanan {
         return hasil;
     }
 
+    // menulis daftar baris ke file, append true untuk menambah di akhir file dan
+    // false untuk menimpa
+    // susunannya FileOutputStream (byte) lalu OutputStreamWriter (byte ke karakter
+    // UTF-8) lalu BufferedWriter
     private static void tulis(String file, List<String> isi, boolean append) throws IOException {
         try (BufferedWriter out = new BufferedWriter(new OutputStreamWriter(
                 new FileOutputStream(file, append), StandardCharsets.UTF_8))) {
@@ -197,6 +229,8 @@ public class Penyimpanan {
         }
     }
 
+    // sama seperti tulis(), tetapi kesalahannya cukup dicetak supaya server tidak
+    // berhenti hanya karena gagal menulis file
     private static void tulisAman(String file, List<String> isi, boolean append) {
         try {
             tulis(file, isi, append);
