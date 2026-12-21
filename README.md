@@ -71,6 +71,7 @@ Buka folder **LabSync** di VS Code, tekan `Ctrl+Shift+D`, pilih program di dropd
 | Ayu (komputer lab) | `3. Komputer Lab`, isi IP laptop Qiqi, pilih Lab 2 |
 
 IP laptop Qiqi tercetak di terminal saat server menyala (pakai baris Wi-Fi).
+Kalau hanya dua laptop, laptop kedua menjalankan `3. Komputer Lab` dua kali (Lab 1 dan Lab 2).
 Kalau hanya satu laptop, jalankan `1b`, `2`, `3a`, dan `3b`.
 
 Alur demo:
